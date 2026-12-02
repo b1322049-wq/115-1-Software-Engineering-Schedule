@@ -25,14 +25,40 @@
   }
 
   /* ------------------------------------------------------------------------
-     2. 類 Discord 左側欄：我的時間表 / 個人好友 / 群組切換
+     2. 類 Discord 左側欄：我的時間表 / 個人好友 / 群組切換與行動端抽屜開關
      [組員對接點 - 組員 3：ID / 個人與群組]
      ------------------------------------------------------------------------ */
+  const appSidebar = document.getElementById('appSidebar');
+  const openSidebarBtn = document.getElementById('openSidebarBtn');
+  const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+  const sidebarBackdrop = document.getElementById('sidebarBackdrop');
   const sidebarItems = document.querySelectorAll('.sidebar-item');
   const activeTargetName = document.getElementById('activeTargetName');
   const activeTargetMeta = document.getElementById('activeTargetMeta');
   const groupMembersBar = document.getElementById('groupMembersBar');
   const selectionConfirmBtn = document.getElementById('openBookingFromBarBtn');
+
+  function toggleSidebar(open) {
+    if (!appSidebar) return;
+    appSidebar.classList.toggle('is-open', open);
+    if (sidebarBackdrop) sidebarBackdrop.classList.toggle('is-open', open);
+    if (openSidebarBtn) openSidebarBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  if (openSidebarBtn) {
+    openSidebarBtn.addEventListener('click', () => {
+      const isOpen = appSidebar && appSidebar.classList.contains('is-open');
+      toggleSidebar(!isOpen);
+    });
+  }
+
+  if (closeSidebarBtn) {
+    closeSidebarBtn.addEventListener('click', () => toggleSidebar(false));
+  }
+
+  if (sidebarBackdrop) {
+    sidebarBackdrop.addEventListener('click', () => toggleSidebar(false));
+  }
 
   sidebarItems.forEach((item) => {
     item.addEventListener('click', () => {
@@ -63,6 +89,9 @@
         if (groupMembersBar) groupMembersBar.style.display = 'none';
         if (selectionConfirmBtn) selectionConfirmBtn.textContent = '確認預約';
       }
+
+      // 行動端點選對象後自動收合左側欄
+      toggleSidebar(false);
 
       // TODO [組員 3 / 組員 5]：依 item.dataset.targetId 向後端取得對應對象的時段資料並重繪 #calendarGrid
     });
@@ -253,13 +282,15 @@
     });
   }
 
-  // 按 Escape 鍵關閉彈窗或通知抽屜
+  // 按 Escape 鍵關閉彈窗、通知抽屜或行動端側邊欄
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (bookingModal && bookingModal.classList.contains('is-open')) {
       toggleModal(false);
     } else if (notificationDrawer && notificationDrawer.classList.contains('is-open')) {
       toggleDrawer(false);
+    } else if (appSidebar && appSidebar.classList.contains('is-open')) {
+      toggleSidebar(false);
     }
   });
 

@@ -1,3 +1,218 @@
 /* ==========================================================================
-   responsive.css — RWD 響應式斷點適配（768px / 375px，將於階段 5 實作）
+   responsive.css — RWD 響應式斷點適配（1024px / 768px / 480px 涵蓋 375px）
    ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 窄桌機與平板斷點（<= 1024px）：類 Discord 左側欄轉為滑入抽屜
+   -------------------------------------------------------------------------- */
+@media (max-width: 1024px) {
+  .sidebar-toggle-btn {
+    display: inline-flex;
+  }
+
+  .sidebar-close-btn {
+    display: inline-flex;
+  }
+
+  .app-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: calc(var(--z-drawer) + 10);
+    transform: translateX(-100%);
+    transition: transform 200ms ease, background-color var(--transition-fast);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .app-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-drawer) + 5);
+    background-color: rgba(15, 23, 42, 0.5);
+    backdrop-filter: blur(2px);
+    display: none;
+  }
+
+  .sidebar-backdrop.is-open {
+    display: block;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. 平板斷點（<= 768px）
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  .app-header__inner {
+    padding: 0 var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .app-header__subtitle,
+  .header-members {
+    display: none;
+  }
+
+  .app-workspace {
+    padding: var(--space-4);
+  }
+
+  .calendar-toolbar {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .calendar-scroll {
+    max-height: calc(100vh - 260px);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 緊湊 7 天網格，於 .calendar-scroll 內水平滑動，絕不造成整頁溢位 */
+  .calendar {
+    grid-template-columns: 60px repeat(7, minmax(96px, 1fr));
+    min-width: 732px;
+  }
+
+  .calendar__slot {
+    min-height: 54px;
+    padding: 6px;
+  }
+
+  .notification-drawer {
+    width: min(360px, 100vw);
+  }
+
+  .booking-modal__header,
+  .booking-form__body,
+  .booking-modal__footer {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. 手機斷點（<= 480px，涵蓋 375px 驗收基準）
+   -------------------------------------------------------------------------- */
+@media (max-width: 480px) {
+  .app-header {
+    height: 58px;
+  }
+
+  .app-header__inner {
+    padding: 0 var(--space-3);
+  }
+
+  .app-header__title {
+    font-size: 15px;
+  }
+
+  .theme-toggle {
+    padding: 0 var(--space-2);
+    font-size: 12px;
+    min-height: 34px;
+  }
+
+  #openDrawerBtn {
+    padding: 0 var(--space-3);
+    font-size: 13px;
+    min-height: 34px;
+  }
+
+  .app-workspace {
+    padding: var(--space-3);
+  }
+
+  .app-main {
+    gap: var(--space-3);
+  }
+
+  .calendar-toolbar {
+    padding: var(--space-3);
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+
+  .calendar-toolbar__nav {
+    flex-wrap: wrap;
+  }
+
+  .calendar-toolbar__range {
+    font-size: 14px;
+    padding: 0 var(--space-1);
+  }
+
+  .calendar-legend {
+    gap: var(--space-2) var(--space-3);
+    font-size: 11px;
+  }
+
+  .calendar-scroll {
+    max-height: calc(100vh - 300px);
+    min-height: 360px;
+  }
+
+  .calendar {
+    grid-template-columns: 52px repeat(7, minmax(88px, 1fr));
+    min-width: 668px;
+  }
+
+  .calendar__time {
+    font-size: 11px;
+    padding: var(--space-1);
+  }
+
+  .calendar__day-header {
+    padding: var(--space-2) var(--space-1);
+  }
+
+  .calendar__day-week {
+    font-size: 11px;
+  }
+
+  .calendar__day-date {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+
+  /* 多選浮動操作列於手機版改為上下雙層，兩顆按鈕等寬防誤觸 */
+  .selection-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-3);
+    gap: var(--space-3);
+  }
+
+  .selection-bar__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
+  }
+
+  /* 彈窗與通知抽屜滿寬適配 */
+  .booking-modal {
+    padding: var(--space-2);
+  }
+
+  .booking-modal__dialog {
+    max-height: 94vh;
+  }
+
+  .booking-modal__footer {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .notification-drawer {
+    width: 100vw;
+    border-left: none;
+  }
+
+  .request-card {
+    padding: var(--space-3);
+  }
+}
