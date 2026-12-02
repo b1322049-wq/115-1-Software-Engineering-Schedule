@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>時監｜時間管理器</title>
+
+  <!-- 樣式表載入順序：重置 -> 變數 -> 主版面 -> 各模組 -> RWD -->
+  <link rel="stylesheet" href="./css/reset.css">
+  <link rel="stylesheet" href="./css/variables.css">
+  <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/calendar.css">
+  <link rel="stylesheet" href="./css/modal.css">
+  <link rel="stylesheet" href="./css/drawer.css">
+  <link rel="stylesheet" href="./css/responsive.css">
+</head>
+<body>
+  <!-- 頂部導覽列 -->
+  <header class="app-header">
+    <div class="app-header__inner">
+      <div class="app-header__brand">
+        <span class="app-header__logo" aria-hidden="true">時</span>
+        <div>
+          <h1 class="app-header__title">時間管理器</h1>
+          <p class="app-header__subtitle">快速檢視空檔並發送預約邀請</p>
+        </div>
+      </div>
+
+      <div class="app-header__actions">
+        <button
+          type="button"
+          id="openDrawerBtn"
+          class="btn btn-secondary"
+          aria-controls="notificationDrawer"
+          aria-expanded="false"
+        >
+          <span>預約審核</span>
+          <span class="header-notify-badge" aria-label="待審核數量">2</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主工作區：左側/中央行事曆 + 右側通知抽屜 -->
+  <div class="app-workspace">
+    <!-- 模組 A：行事曆時間網格主視圖 -->
+    <main class="app-main" aria-label="每週可預約時段行事曆">
+      <section class="calendar-toolbar" aria-label="日期切換與狀態圖例">
+        <div class="calendar-toolbar__nav">
+          <button type="button" class="btn btn-secondary btn-icon" id="prevWeekBtn" aria-label="上一週">‹</button>
+          <button type="button" class="btn btn-secondary" id="todayBtn">本週</button>
+          <button type="button" class="btn btn-secondary btn-icon" id="nextWeekBtn" aria-label="下一週">›</button>
+          <h2 class="calendar-toolbar__range" id="calendarRangeLabel">2026 年 11 月 30 日 – 12 月 6 日</h2>
+        </div>
+
+        <ul class="calendar-legend" aria-label="時段狀態說明">
+          <li class="calendar-legend__item">
+            <span class="calendar-legend__swatch calendar-legend__swatch--available" aria-hidden="true"></span>
+            <span>可預約</span>
+          </li>
+          <li class="calendar-legend__item">
+            <span class="calendar-legend__swatch calendar-legend__swatch--busy" aria-hidden="true"></span>
+            <span>已佔用</span>
+          </li>
+          <li class="calendar-legend__item">
+            <span class="calendar-legend__swatch calendar-legend__swatch--selected" aria-hidden="true"></span>
+            <span>已選取</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 行事曆網格容器（階段 2 填入 7 天 × 時段 Grid） -->
+      <section class="calendar-shell" aria-label="時段預約網格">
+        <div class="calendar" id="calendarGrid">
+          <div class="calendar-placeholder">
+            <p><strong>模組 A：行事曆時間網格容器（已就緒）</strong></p>
+            <p>將於階段 2 建立 7 天 × 時段 CSS Grid、Sticky 表頭與三種時段狀態樣式。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 模組 C：通知與預約審核看板（階段 4 實作完整內容；JS 切換 .is-open 控制顯示） -->
+    <aside
+      id="notificationDrawer"
+      class="notification-drawer"
+      aria-label="預約通知與審核看板"
+      aria-hidden="true"
+    >
+      <div class="notification-drawer__header">
+        <h2 class="notification-drawer__title">預約審核通知</h2>
+        <button type="button" id="closeDrawerBtn" class="btn btn-secondary btn-icon" aria-label="關閉通知面板">✕</button>
+      </div>
+      <div class="notification-drawer__body" id="requestList">
+        <!-- 審核卡片 .request-card 將於階段 4 填入 -->
+      </div>
+    </aside>
+  </div>
+
+  <!-- 模組 B：預約資訊確認彈窗（階段 3 實作完整表單與樣式；JS 切換 .is-open 控制顯示） -->
+  <div
+    id="bookingModal"
+    class="booking-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="bookingModalTitle"
+    aria-hidden="true"
+  >
+    <div class="booking-modal__backdrop" data-modal-close></div>
+    <div class="booking-modal__dialog">
+      <div class="booking-modal__header">
+        <h2 class="booking-modal__title" id="bookingModalTitle">確認預約資訊</h2>
+        <button type="button" id="closeModalBtn" class="btn btn-secondary btn-icon" aria-label="關閉預約視窗">✕</button>
+      </div>
+      <form id="bookingForm" class="booking-form" novalidate>
+        <!-- 表單欄位將於階段 3 填入 -->
+      </form>
+    </div>
+  </div>
+</body>
+</html>

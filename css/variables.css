@@ -1,0 +1,64 @@
+/* ==========================================================================
+   variables.css — 全站 CSS 設計系統變數（T-06 契約）
+   ========================================================================== */
+
+:root {
+  /* 主色與狀態色 */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-bg-main: #f8fafc;
+  --color-surface: #ffffff;
+  --color-border: #e2e8f0;
+
+  /* 文字與互動輔助色 */
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748b;
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-focus-ring: rgba(37, 99, 235, 0.25);
+
+  /* 時段與審核狀態語意色 */
+  --slot-available-bg: #eff6ff;
+  --slot-available-border: #bfdbfe;
+  --slot-busy-bg: #f1f5f9;
+  --slot-busy-text: #94a3b8;
+
+  --status-pending-bg: #fef3c7;
+  --status-pending-text: #b45309;
+  --status-accepted-bg: #dcfce7;
+  --status-accepted-text: #15803d;
+  --status-rejected-bg: #fee2e2;
+  --status-rejected-text: #b91c1c;
+
+  /* 層級（Z-Index） */
+  --z-sticky: 10;
+  --z-drawer: 50;
+  --z-modal: 100;
+
+  /* 圓角 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* 間距尺度 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 陰影與過渡 */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 16px 32px rgba(15, 23, 42, 0.16);
+  --transition-fast: 150ms ease;
+
+  /* 版面尺寸與字型 */
+  --header-height: 64px;
+  --drawer-width: 360px;
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+}
