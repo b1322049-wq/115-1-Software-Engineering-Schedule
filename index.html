@@ -1,100 +1,294 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>時監｜時間管理器</title>
 
-  <!-- 樣式表載入順序：重置 -> 變數 -> 主版面 -> 各模組 -> RWD -->
+  <!-- 樣式表載入順序：重置 -> 變數 -> 主版面 -> 左側欄 -> 各模組 -> RWD -->
   <link rel="stylesheet" href="./css/reset.css">
   <link rel="stylesheet" href="./css/variables.css">
   <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/sidebar.css">
   <link rel="stylesheet" href="./css/calendar.css">
   <link rel="stylesheet" href="./css/modal.css">
   <link rel="stylesheet" href="./css/drawer.css">
   <link rel="stylesheet" href="./css/responsive.css">
 </head>
 <body>
-  <!-- 頂部導覽列 -->
-  <header class="app-header">
-    <div class="app-header__inner">
-      <div class="app-header__brand">
-        <span class="app-header__logo" aria-hidden="true">時</span>
-        <div>
-          <h1 class="app-header__title">時間管理器</h1>
-          <p class="app-header__subtitle">快速檢視空檔並發送預約邀請</p>
+  <div class="app-shell">
+    <!-- 類 Discord 左側導覽欄（行動端由 JS 切換 .is-open 控制展開） -->
+    <aside id="appSidebar" class="app-sidebar" aria-label="個人與群組導覽">
+      <div class="sidebar-brand">
+        <div class="sidebar-brand__identity">
+          <span class="sidebar-brand__logo" aria-hidden="true">時</span>
+          <span class="sidebar-brand__name">時間管理器</span>
         </div>
-      </div>
-
-      <div class="app-header__actions">
         <button
           type="button"
-          id="openDrawerBtn"
-          class="btn btn-secondary"
-          aria-controls="notificationDrawer"
-          aria-expanded="false"
-        >
-          <span>預約審核</span>
-          <span class="header-notify-badge" aria-label="待審核數量">2</span>
-        </button>
+          id="closeSidebarBtn"
+          class="btn btn-secondary btn-icon sidebar-close-btn"
+          aria-label="關閉導覽欄"
+        >✕</button>
       </div>
-    </div>
-  </header>
 
-  <!-- 主工作區：左側/中央行事曆 + 右側通知抽屜 -->
-  <div class="app-workspace">
-    <!-- 模組 A：行事曆時間網格主視圖 -->
-    <main class="app-main" aria-label="每週可預約時段行事曆">
-      <section class="calendar-toolbar" aria-label="日期切換與狀態圖例">
-        <div class="calendar-toolbar__nav">
-          <button type="button" class="btn btn-secondary btn-icon" id="prevWeekBtn" aria-label="上一週">‹</button>
-          <button type="button" class="btn btn-secondary" id="todayBtn">本週</button>
-          <button type="button" class="btn btn-secondary btn-icon" id="nextWeekBtn" aria-label="下一週">›</button>
-          <h2 class="calendar-toolbar__range" id="calendarRangeLabel">2026 年 11 月 30 日 – 12 月 6 日</h2>
+      <nav class="sidebar-scroll" aria-label="行事曆對象清單">
+        <!-- 頂部快捷入口：我的時間表 -->
+        <div class="sidebar-section">
+          <button
+            type="button"
+            class="sidebar-item"
+            data-view-type="self"
+            data-target-id="self"
+          >
+            <span class="avatar avatar--self" aria-hidden="true">我</span>
+            <span class="sidebar-item__info">
+              <span class="sidebar-item__name">我的時間表</span>
+              <span class="sidebar-item__meta">管理自己的有空與忙碌</span>
+            </span>
+          </button>
         </div>
 
-        <ul class="calendar-legend" aria-label="時段狀態說明">
-          <li class="calendar-legend__item">
-            <span class="calendar-legend__swatch calendar-legend__swatch--available" aria-hidden="true"></span>
-            <span>可預約</span>
-          </li>
-          <li class="calendar-legend__item">
-            <span class="calendar-legend__swatch calendar-legend__swatch--busy" aria-hidden="true"></span>
-            <span>已佔用</span>
-          </li>
-          <li class="calendar-legend__item">
-            <span class="calendar-legend__swatch calendar-legend__swatch--selected" aria-hidden="true"></span>
-            <span>已選取</span>
-          </li>
-        </ul>
-      </section>
-
-      <!-- 行事曆網格容器（階段 2 填入 7 天 × 時段 Grid） -->
-      <section class="calendar-shell" aria-label="時段預約網格">
-        <div class="calendar" id="calendarGrid">
-          <div class="calendar-placeholder">
-            <p><strong>模組 A：行事曆時間網格容器（已就緒）</strong></p>
-            <p>將於階段 2 建立 7 天 × 時段 CSS Grid、Sticky 表頭與三種時段狀態樣式。</p>
+        <!-- 個人（好友清單） -->
+        <div class="sidebar-section">
+          <div class="sidebar-section__header">
+            <h2 class="sidebar-section__title">個人好友</h2>
+            <button
+              type="button"
+              id="addFriendBtn"
+              class="sidebar-section__add"
+              title="加入好友 ID"
+              aria-label="加入好友 ID"
+            >＋</button>
           </div>
+          <ul class="sidebar-list" id="friendList">
+            <li>
+              <button
+                type="button"
+                class="sidebar-item"
+                data-view-type="person"
+                data-target-id="u-chen"
+              >
+                <span class="avatar avatar--teal" aria-hidden="true">陳</span>
+                <span class="sidebar-item__info">
+                  <span class="sidebar-item__name">陳小華</span>
+                  <span class="sidebar-item__meta">@chen_02</span>
+                </span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                class="sidebar-item"
+                data-view-type="person"
+                data-target-id="u-lin"
+              >
+                <span class="avatar avatar--amber" aria-hidden="true">林</span>
+                <span class="sidebar-item__info">
+                  <span class="sidebar-item__name">林子涵</span>
+                  <span class="sidebar-item__meta">@lin_03</span>
+                </span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                class="sidebar-item"
+                data-view-type="person"
+                data-target-id="u-wu"
+              >
+                <span class="avatar avatar--rose" aria-hidden="true">吳</span>
+                <span class="sidebar-item__info">
+                  <span class="sidebar-item__name">吳宇軒</span>
+                  <span class="sidebar-item__meta">@wu_04</span>
+                </span>
+              </button>
+            </li>
+          </ul>
         </div>
-      </section>
-    </main>
 
-    <!-- 模組 C：通知與預約審核看板（階段 4 實作完整內容；JS 切換 .is-open 控制顯示） -->
-    <aside
-      id="notificationDrawer"
-      class="notification-drawer"
-      aria-label="預約通知與審核看板"
-      aria-hidden="true"
-    >
-      <div class="notification-drawer__header">
-        <h2 class="notification-drawer__title">預約審核通知</h2>
-        <button type="button" id="closeDrawerBtn" class="btn btn-secondary btn-icon" aria-label="關閉通知面板">✕</button>
-      </div>
-      <div class="notification-drawer__body" id="requestList">
-        <!-- 審核卡片 .request-card 將於階段 4 填入 -->
+        <!-- 群組清單 -->
+        <div class="sidebar-section">
+          <div class="sidebar-section__header">
+            <h2 class="sidebar-section__title">群組時間表</h2>
+            <button
+              type="button"
+              id="createGroupBtn"
+              class="sidebar-section__add"
+              title="建立群組"
+              aria-label="建立群組"
+            >＋</button>
+          </div>
+          <ul class="sidebar-list" id="groupList">
+            <li>
+              <button
+                type="button"
+                class="sidebar-item is-active"
+                data-view-type="group"
+                data-target-id="g-se-team"
+                aria-current="page"
+              >
+                <span class="avatar avatar--group" aria-hidden="true">軟</span>
+                <span class="sidebar-item__info">
+                  <span class="sidebar-item__name">專題五人組</span>
+                  <span class="sidebar-item__meta">5 位成員 · 共同空檔</span>
+                </span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                class="sidebar-item"
+                data-view-type="group"
+                data-target-id="g-study"
+              >
+                <span class="avatar avatar--group" aria-hidden="true">讀</span>
+                <span class="sidebar-item__info">
+                  <span class="sidebar-item__name">演算法讀書會</span>
+                  <span class="sidebar-item__meta">3 位成員 · 共同空檔</span>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </nav>
+
+      <!-- 底部固定個人 ID 列 -->
+      <div class="sidebar-user" id="currentUserCard" data-user-id="u-ming">
+        <span class="avatar" aria-hidden="true">王</span>
+        <div class="sidebar-user__info">
+          <span class="sidebar-user__name">王小明</span>
+          <span class="sidebar-user__id">@ming_01</span>
+        </div>
       </div>
     </aside>
+
+    <!-- 行動端側邊欄背景遮罩（階段 5 啟用） -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <!-- 右側主內容區域 -->
+    <div class="app-content">
+      <!-- 頂部導覽列：當前對象 + 群組成員頭像列 + 亮暗切換 + 審核通知 -->
+      <header class="app-header">
+        <div class="app-header__inner">
+          <div class="app-header__context">
+            <button
+              type="button"
+              id="openSidebarBtn"
+              class="btn btn-secondary btn-icon sidebar-toggle-btn"
+              aria-controls="appSidebar"
+              aria-expanded="false"
+              aria-label="開啟個人與群組選單"
+            >☰</button>
+
+            <div class="app-header__target">
+              <h1 class="app-header__title" id="activeTargetName">專題五人組</h1>
+              <p class="app-header__subtitle" id="activeTargetMeta">群組時間表 · 參考所有成員空檔</p>
+            </div>
+
+            <!-- 群組成員頭像列（切換個人模式時由 JS 隱藏） -->
+            <div class="header-members" id="groupMembersBar" aria-label="群組成員">
+              <div class="header-members__stack">
+                <span class="avatar header-members__avatar" title="王小明">王</span>
+                <span class="avatar avatar--teal header-members__avatar" title="陳小華">陳</span>
+                <span class="avatar avatar--amber header-members__avatar" title="林子涵">林</span>
+                <span class="avatar avatar--rose header-members__avatar" title="吳宇軒">吳</span>
+                <span class="avatar avatar--self header-members__avatar" title="張雅婷">張</span>
+              </div>
+              <span class="header-members__count">5 人</span>
+            </div>
+          </div>
+
+          <div class="app-header__actions">
+            <button
+              type="button"
+              id="themeToggleBtn"
+              class="theme-toggle"
+              aria-pressed="false"
+              aria-label="切換亮色或暗色主題"
+            >
+              <span class="theme-toggle__icon theme-toggle__icon--light" aria-hidden="true">☀ 亮色</span>
+              <span class="theme-toggle__icon theme-toggle__icon--dark" aria-hidden="true">☾ 暗色</span>
+            </button>
+
+            <button
+              type="button"
+              id="openDrawerBtn"
+              class="btn btn-secondary"
+              aria-controls="notificationDrawer"
+              aria-expanded="false"
+            >
+              <span>預約審核</span>
+              <span class="header-notify-badge" aria-label="待審核數量">2</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 主工作區：行事曆主視圖 + 右側通知抽屜 -->
+      <div class="app-workspace">
+        <!-- 模組 A：行事曆時間網格主視圖 -->
+        <main class="app-main" aria-label="每週可預約時段行事曆">
+          <section class="calendar-toolbar" aria-label="日期切換與狀態圖例">
+            <div class="calendar-toolbar__nav">
+              <button type="button" class="btn btn-secondary btn-icon" id="prevWeekBtn" aria-label="上一週">‹</button>
+              <button type="button" class="btn btn-secondary" id="todayBtn">本週</button>
+              <button type="button" class="btn btn-secondary btn-icon" id="nextWeekBtn" aria-label="下一週">›</button>
+              <h2 class="calendar-toolbar__range" id="calendarRangeLabel">2026 年 11 月 30 日 – 12 月 6 日</h2>
+            </div>
+
+            <ul class="calendar-legend" aria-label="時段狀態說明">
+              <li class="calendar-legend__item">
+                <span class="calendar-legend__swatch calendar-legend__swatch--available" aria-hidden="true"></span>
+                <span>可預約</span>
+              </li>
+              <li class="calendar-legend__item">
+                <span class="calendar-legend__swatch calendar-legend__swatch--partial" aria-hidden="true"></span>
+                <span>部分有空</span>
+              </li>
+              <li class="calendar-legend__item">
+                <span class="calendar-legend__swatch calendar-legend__swatch--booked" aria-hidden="true"></span>
+                <span>共同預約</span>
+              </li>
+              <li class="calendar-legend__item">
+                <span class="calendar-legend__swatch calendar-legend__swatch--busy" aria-hidden="true"></span>
+                <span>忙碌時段</span>
+              </li>
+              <li class="calendar-legend__item">
+                <span class="calendar-legend__swatch calendar-legend__swatch--selected" aria-hidden="true"></span>
+                <span>已選取</span>
+              </li>
+            </ul>
+          </section>
+
+          <!-- 行事曆網格容器（階段 2 填入 7 天 × 時段 Grid 與多選浮動列） -->
+          <section class="calendar-shell" aria-label="時段預約網格">
+            <div class="calendar" id="calendarGrid">
+              <div class="calendar-placeholder">
+                <p><strong>模組 A：行事曆時間網格容器（已就緒）</strong></p>
+                <p>將於階段 2 建立 7 天 × 時段 CSS Grid、5 種時段狀態與多選浮動操作列。</p>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- 模組 C：通知與預約審核看板（階段 4 實作完整內容；JS 切換 .is-open 控制顯示） -->
+        <aside
+          id="notificationDrawer"
+          class="notification-drawer"
+          aria-label="預約通知與審核看板"
+          aria-hidden="true"
+        >
+          <div class="notification-drawer__header">
+            <h2 class="notification-drawer__title">預約審核通知</h2>
+            <button type="button" id="closeDrawerBtn" class="btn btn-secondary btn-icon" aria-label="關閉通知面板">✕</button>
+          </div>
+          <div class="notification-drawer__body" id="requestList">
+            <!-- 雙頁籤與審核卡片 .request-card 將於階段 4 填入 -->
+          </div>
+        </aside>
+      </div>
+    </div>
   </div>
 
   <!-- 模組 B：預約資訊確認彈窗（階段 3 實作完整表單與樣式；JS 切換 .is-open 控制顯示） -->
@@ -113,7 +307,7 @@
         <button type="button" id="closeModalBtn" class="btn btn-secondary btn-icon" aria-label="關閉預約視窗">✕</button>
       </div>
       <form id="bookingForm" class="booking-form" novalidate>
-        <!-- 表單欄位將於階段 3 填入 -->
+        <!-- 預約對象、多選時段清單與表單欄位將於階段 3 填入 -->
       </form>
     </div>
   </div>

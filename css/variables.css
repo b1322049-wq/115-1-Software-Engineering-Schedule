@@ -1,14 +1,24 @@
 /* ==========================================================================
-   variables.css — 全站 CSS 設計系統變數（T-06 契約）
+   variables.css — 全站 CSS 設計系統變數（支援亮／暗雙主題，T-06 契約）
    ========================================================================== */
 
-:root {
-  /* 主色與狀態色 */
+:root,
+[data-theme="light"] {
+  /* 主色與基礎底色 */
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
+  --color-primary-soft: rgba(37, 99, 235, 0.1);
   --color-bg-main: #f8fafc;
   --color-surface: #ffffff;
+  --color-surface-elevated: #ffffff;
   --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+
+  /* 側邊欄專用色 */
+  --color-sidebar-bg: #f1f5f9;
+  --color-sidebar-hover: #e2e8f0;
+  --color-sidebar-active: #dbeafe;
+  --color-sidebar-active-text: #1d4ed8;
 
   /* 文字與互動輔助色 */
   --color-text-primary: #0f172a;
@@ -18,12 +28,24 @@
   --color-danger-hover: #b91c1c;
   --color-focus-ring: rgba(37, 99, 235, 0.25);
 
-  /* 時段與審核狀態語意色 */
+  /* 時段語意色（5 狀態：可預約 / 群組部分有空 / 共同已預約 / 他人忙碌 / 已選取） */
   --slot-available-bg: #eff6ff;
   --slot-available-border: #bfdbfe;
+  --slot-available-text: #1e40af;
+
+  --slot-partial-bg: #f0f9ff;
+  --slot-partial-border: #bae6fd;
+  --slot-partial-text: #0369a1;
+
+  --slot-booked-bg: #eef2ff;
+  --slot-booked-border: #a5b4fc;
+  --slot-booked-accent: #4f46e5;
+  --slot-booked-text: #3730a3;
+
   --slot-busy-bg: #f1f5f9;
   --slot-busy-text: #94a3b8;
 
+  /* 審核狀態語意色 */
   --status-pending-bg: #fef3c7;
   --status-pending-text: #b45309;
   --status-accepted-bg: #dcfce7;
@@ -58,7 +80,61 @@
   --transition-fast: 150ms ease;
 
   /* 版面尺寸與字型 */
+  --sidebar-width: 260px;
   --header-height: 64px;
   --drawer-width: 360px;
   --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+}
+
+/* ==========================================================================
+   暗色主題覆寫（JS 切換 html[data-theme="dark"] 即可生效）
+   ========================================================================== */
+[data-theme="dark"] {
+  --color-primary: #3b82f6;
+  --color-primary-hover: #60a5fa;
+  --color-primary-soft: rgba(59, 130, 246, 0.18);
+  --color-bg-main: #0f172a;
+  --color-surface: #1e293b;
+  --color-surface-elevated: #273549;
+  --color-border: #334155;
+  --color-border-strong: #475569;
+
+  --color-sidebar-bg: #111827;
+  --color-sidebar-hover: #1f2937;
+  --color-sidebar-active: rgba(59, 130, 246, 0.22);
+  --color-sidebar-active-text: #93c5fd;
+
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-danger: #f87171;
+  --color-danger-hover: #ef4444;
+  --color-focus-ring: rgba(96, 165, 250, 0.35);
+
+  --slot-available-bg: rgba(37, 99, 235, 0.18);
+  --slot-available-border: rgba(96, 165, 250, 0.45);
+  --slot-available-text: #bfdbfe;
+
+  --slot-partial-bg: rgba(14, 165, 233, 0.15);
+  --slot-partial-border: rgba(56, 189, 248, 0.38);
+  --slot-partial-text: #7dd3fc;
+
+  --slot-booked-bg: rgba(99, 102, 241, 0.2);
+  --slot-booked-border: rgba(129, 140, 248, 0.45);
+  --slot-booked-accent: #818cf8;
+  --slot-booked-text: #c7d2fe;
+
+  --slot-busy-bg: #1e293b;
+  --slot-busy-text: #64748b;
+
+  --status-pending-bg: rgba(245, 158, 11, 0.2);
+  --status-pending-text: #fcd34d;
+  --status-accepted-bg: rgba(34, 197, 94, 0.2);
+  --status-accepted-text: #86efac;
+  --status-rejected-bg: rgba(239, 68, 68, 0.2);
+  --status-rejected-text: #fca5a5;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 16px 32px rgba(0, 0, 0, 0.55);
 }

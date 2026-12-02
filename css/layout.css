@@ -1,5 +1,5 @@
 /* ==========================================================================
-   layout.css — 頁面主外框、頂部導覽列與共用按鈕元件
+   layout.css — 類 Discord 雙欄主外框、頂部導覽列、工具列與共用按鈕
    ========================================================================== */
 
 body {
@@ -7,8 +7,7 @@ body {
   font-size: 14px;
   color: var(--color-text-primary);
   background-color: var(--color-bg-main);
-  display: flex;
-  flex-direction: column;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 /* 輔助無障礙隱藏類別 */
@@ -24,6 +23,20 @@ body {
   border: 0;
 }
 
+/* 全頁雙欄應用外框（左側欄 + 右側主區域） */
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* 頂部導覽列 */
 .app-header {
   position: sticky;
@@ -33,12 +46,11 @@ body {
   background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   box-shadow: var(--shadow-sm);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .app-header__inner {
-  max-width: 1440px;
   height: 100%;
-  margin: 0 auto;
   padding: 0 var(--space-6);
   display: flex;
   align-items: center;
@@ -46,36 +58,71 @@ body {
   gap: var(--space-4);
 }
 
-.app-header__brand {
+.app-header__context {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.app-header__logo {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-primary);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+/* 行動端側邊欄展開按鈕（桌機預設隱藏，階段 5 於 768px 以下開啟） */
+.sidebar-toggle-btn {
+  display: none;
+}
+
+.app-header__target {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .app-header__title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--color-text-primary);
-  letter-spacing: 0.01em;
+  line-height: 1.25;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-header__subtitle {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 群組成員重疊頭像列 */
+.header-members {
+  display: flex;
+  align-items: center;
+  margin-left: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--color-border);
+}
+
+.header-members__stack {
+  display: flex;
+  align-items: center;
+}
+
+.header-members__avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--color-surface);
+  font-size: 11px;
+  margin-left: -6px;
+}
+
+.header-members__avatar:first-child {
+  margin-left: 0;
+}
+
+.header-members__count {
+  margin-left: var(--space-2);
   font-size: 12px;
   color: var(--color-text-muted);
   white-space: nowrap;
@@ -84,16 +131,49 @@ body {
 .app-header__actions {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* 亮／暗色主題切換開關 */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.theme-toggle:hover {
+  background-color: var(--color-bg-main);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+
+.theme-toggle__icon--dark {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle__icon--light {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle__icon--dark {
+  display: inline;
 }
 
 /* 主工作區 */
 .app-workspace {
   flex: 1;
   width: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
-  padding: var(--space-6);
+  padding: var(--space-5) var(--space-6);
   display: flex;
   gap: var(--space-6);
   position: relative;
@@ -107,17 +187,17 @@ body {
   gap: var(--space-4);
 }
 
-/* 行事曆上方工具列與圖例區 */
+/* 行事曆上方工具列與 5 狀態圖例區 */
 .calendar-toolbar {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-5);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
   box-shadow: var(--shadow-sm);
 }
 
@@ -128,7 +208,7 @@ body {
 }
 
 .calendar-toolbar__range {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--color-text-primary);
   padding: 0 var(--space-2);
@@ -139,19 +219,19 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-  font-size: 13px;
+  font-size: 12px;
   color: var(--color-text-secondary);
 }
 
 .calendar-legend__item {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .calendar-legend__swatch {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 4px;
   display: inline-block;
 }
@@ -159,6 +239,17 @@ body {
 .calendar-legend__swatch--available {
   background-color: var(--slot-available-bg);
   border: 1px solid var(--slot-available-border);
+}
+
+.calendar-legend__swatch--partial {
+  background-color: var(--slot-partial-bg);
+  border: 1px dashed var(--slot-partial-border);
+}
+
+.calendar-legend__swatch--booked {
+  background-color: var(--slot-booked-bg);
+  border: 1px solid var(--slot-booked-border);
+  border-left: 3px solid var(--slot-booked-accent);
 }
 
 .calendar-legend__swatch--busy {
@@ -171,7 +262,7 @@ body {
   border: 1px solid var(--color-primary-hover);
 }
 
-/* 階段 1 佔位區塊樣式（將於階段 2 替換為完整網格） */
+/* 行事曆容器外框 */
 .calendar-shell {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -235,7 +326,7 @@ body {
 
 .btn-secondary:hover {
   background-color: var(--color-bg-main);
-  border-color: #cbd5e1;
+  border-color: var(--color-border-strong);
 }
 
 .btn-icon {
