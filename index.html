@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./css/responsive.css">
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="appShell">
     <!-- 類 Discord 左側導覽欄（行動端由 JS 切換 .is-open 控制展開） -->
     <aside id="appSidebar" class="app-sidebar" aria-label="個人與群組導覽">
       <div class="sidebar-brand">
@@ -244,7 +244,7 @@
               </li>
               <li class="calendar-legend__item">
                 <span class="calendar-legend__swatch calendar-legend__swatch--partial" aria-hidden="true"></span>
-                <span>部分有空</span>
+                <span>部分不行（頭像）</span>
               </li>
               <li class="calendar-legend__item">
                 <span class="calendar-legend__swatch calendar-legend__swatch--booked" aria-hidden="true"></span>
@@ -593,6 +593,52 @@
         <div class="booking-modal__footer">
           <button type="button" id="cancelAddFriendBtn" class="btn btn-secondary">取消</button>
           <button type="submit" id="submitAddFriendBtn" class="btn btn-primary">加入清單</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 左側個人／群組右鍵選單 -->
+  <div id="sidebarContextMenu" class="context-menu" role="menu" aria-hidden="true">
+    <button type="button" class="context-menu__item" role="menuitem" id="ctxRenameBtn">✎ 編輯名稱</button>
+    <button type="button" class="context-menu__item context-menu__item--danger" role="menuitem" id="ctxDeleteBtn">✕ 刪除聯絡人</button>
+  </div>
+
+  <!-- 編輯個人／群組名稱彈窗 -->
+  <div
+    id="renameTargetModal"
+    class="booking-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="renameTargetModalTitle"
+    aria-hidden="true"
+  >
+    <div class="booking-modal__backdrop" data-rename-modal-close></div>
+    <div class="booking-modal__dialog">
+      <div class="booking-modal__header">
+        <h2 class="booking-modal__title" id="renameTargetModalTitle">編輯名稱</h2>
+        <button type="button" id="closeRenameBtn" class="btn btn-secondary btn-icon" aria-label="關閉編輯名稱視窗">✕</button>
+      </div>
+      <form id="renameTargetForm" class="booking-form" novalidate>
+        <div class="booking-form__body">
+          <div class="form-field" data-field="rename">
+            <label class="form-field__label" for="renameTargetInput">
+              新名稱 <span class="form-field__required" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="renameTargetInput"
+              name="rename"
+              class="form-control"
+              placeholder="請輸入新的名稱"
+              required
+            >
+            <span class="form-field__error">名稱不可為空白</span>
+          </div>
+        </div>
+        <div class="booking-modal__footer">
+          <button type="button" id="cancelRenameBtn" class="btn btn-secondary">取消</button>
+          <button type="submit" id="submitRenameBtn" class="btn btn-primary">儲存變更</button>
         </div>
       </form>
     </div>

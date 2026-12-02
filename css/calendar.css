@@ -182,7 +182,7 @@
   z-index: 2;
 }
 
-/* 狀態 2：群組部分人有空（如 3/5 人有空） */
+/* 狀態 2：群組部分人不行（顯示這段時間不行的成員迷你頭像） */
 .calendar__slot.slot-partial {
   background-color: var(--slot-partial-bg);
   border: 1px dashed var(--slot-partial-border);
@@ -196,6 +196,51 @@
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
   z-index: 2;
+}
+
+/* 群組時段：顯示「這段時間誰不行」的成員頭像列 */
+.slot-unavailable {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.slot-unavailable__avatars {
+  display: inline-flex;
+  align-items: center;
+}
+
+.slot-unavailable__avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1.5px solid var(--status-rejected-text);
+  margin-left: -4px;
+  box-shadow: 0 0 0 1px var(--color-surface);
+}
+
+.slot-unavailable__avatar:first-child {
+  margin-left: 0;
+}
+
+.slot-unavailable__tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--status-rejected-text);
+  white-space: nowrap;
+}
+
+.calendar__slot.is-selected .slot-unavailable__tag {
+  color: #ffffff;
+}
+
+.calendar__slot.is-selected .slot-unavailable__avatar {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px var(--color-primary);
 }
 
 /* 狀態 3：共同參與的已預約事項（參與者 A/B/C 可見事項名稱） */

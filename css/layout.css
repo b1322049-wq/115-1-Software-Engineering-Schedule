@@ -65,9 +65,10 @@ body {
   min-width: 0;
 }
 
-/* 行動端側邊欄展開按鈕（桌機預設隱藏，階段 5 於 768px 以下開啟） */
+/* 左上角側邊欄開關按鈕（電腦版與手機版皆可使用） */
 .sidebar-toggle-btn {
-  display: none;
+  display: inline-flex;
+  flex-shrink: 0;
 }
 
 .app-header__target {

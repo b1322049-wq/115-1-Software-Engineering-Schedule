@@ -13,7 +13,19 @@
   border-right: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  overflow: hidden;
+  transition: width 200ms ease,
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    opacity 160ms ease;
+}
+
+/* 桌機版點擊左上角開關時平滑收合左側欄 */
+.app-shell.is-sidebar-collapsed .app-sidebar {
+  width: 0;
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* 左側欄頂部品牌區 */
@@ -270,4 +282,52 @@
 /* 行動端側邊欄背景遮罩（桌機隱藏，階段 5 於小螢幕啟用） */
 .sidebar-backdrop {
   display: none;
+}
+
+/* ==========================================================================
+   左側個人／群組右鍵浮動選單（.context-menu）
+   ========================================================================== */
+.context-menu {
+  position: fixed;
+  z-index: calc(var(--z-modal) + 10);
+  min-width: 168px;
+  padding: 6px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.context-menu.is-open {
+  display: flex;
+}
+
+.context-menu__item {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.context-menu__item:hover {
+  background-color: var(--color-bg-main);
+}
+
+.context-menu__item--danger {
+  color: var(--color-danger);
+}
+
+.context-menu__item--danger:hover {
+  background-color: var(--status-rejected-bg);
+  color: var(--status-rejected-text);
 }
