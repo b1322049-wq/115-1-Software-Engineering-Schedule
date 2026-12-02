@@ -118,6 +118,32 @@
   gap: 2px;
 }
 
+/* 好友清單人數較多時可獨立上下滑動檢視 */
+.sidebar-list--scrollable {
+  max-height: 224px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+.sidebar-list--scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-list--scrollable::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-list--scrollable::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border-radius: var(--radius-full);
+}
+
+.sidebar-list--scrollable::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-text-muted);
+}
+
 /* 單一對象項目（我的時間表 / 好友 / 群組） */
 .sidebar-item {
   width: 100%;

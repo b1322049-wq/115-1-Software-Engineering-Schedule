@@ -2,7 +2,7 @@
    calendar.css — 模組 A：7 天 × 時段行事曆網格、5 種狀態與多選浮動操作列
    ========================================================================== */
 
-/* 可捲動網格外層容器（讓垂直／水平捲動與 position: sticky 完美運作） */
+/* 可捲動網格外層容器（支援 08:00–24:00 右側滑動檢視與 position: sticky） */
 .calendar-scroll {
   width: 100%;
   max-height: calc(100vh - 245px);
@@ -10,15 +10,38 @@
   overflow: auto;
   position: relative;
   background-color: var(--color-surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) var(--color-bg-main);
 }
 
-/* 7 天 × 時段 CSS Grid（左欄 76px 時間軸 + 7 天等寬日欄） */
+.calendar-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.calendar-scroll::-webkit-scrollbar-track {
+  background: var(--color-bg-main);
+}
+
+.calendar-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border-radius: var(--radius-full);
+  border: 2px solid var(--color-bg-main);
+}
+
+.calendar-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-text-muted);
+}
+
+/* 7 天 × 32 個 30 分鐘區間 CSS Grid（防止拖曳多選時反白文字） */
 .calendar {
   display: grid;
   grid-template-columns: 76px repeat(7, minmax(122px, 1fr));
   background-color: var(--color-border);
   gap: 1px;
   min-width: 930px;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* 左上角空白交會格（最高 sticky 層級，但仍低於 drawer: 50 / modal: 100） */
@@ -88,28 +111,36 @@
   left: 0;
   z-index: var(--z-sticky);
   background-color: var(--color-surface);
-  padding: var(--space-2);
+  padding: 4px var(--space-2);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
+/* 半點（:30）時間軸柔和區分 */
+.calendar__time--half {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  opacity: 0.85;
+}
+
 /* ==========================================================================
-   時段格元件（.calendar__slot）與 5 種語意狀態
+   時段格元件（.calendar__slot）與 5 種語意狀態（30 分鐘區間緊湊格高）
    ========================================================================== */
 .calendar__slot {
-  min-height: 58px;
-  padding: var(--space-2);
+  min-height: 38px;
+  padding: 4px 6px;
   background-color: var(--color-surface);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
   text-align: center;
   position: relative;
   border: 1px solid transparent;
