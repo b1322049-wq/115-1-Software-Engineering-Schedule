@@ -1,12 +1,228 @@
 /* ==========================================================================
-   modal.css — 模組 B：預約資訊確認彈窗（將於階段 3 實作）
+   modal.css — 模組 B：預約資訊確認彈窗與表單驗證樣式（T-04）
    ========================================================================== */
 
-/* 階段 1 預設隱藏，待階段 3 補齊遮罩、置中與 .is-open 完整樣式 */
 .booking-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
   display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
 }
 
 .booking-modal.is-open {
   display: flex;
+}
+
+/* 全螢幕半透明遮罩（Backdrop） */
+.booking-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+}
+
+/* 垂直水平置中對話框 */
+.booking-modal__dialog {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: modalFadeIn 160ms ease-out;
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.booking-modal__header {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.booking-modal__title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+/* 表單主體（可獨立捲動避免長清單撐爆螢幕） */
+.booking-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.booking-form__body {
+  padding: var(--space-5) var(--space-6);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* 預約對象與已選時段唯讀摘要卡片 */
+.booking-summary {
+  background-color: var(--color-bg-main);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.booking-summary__row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.booking-summary__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.booking-summary__target {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+/* 多選時段 Chips 清單（支援獨立捲動防撐爆） */
+.booking-slots-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.slot-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background-color: var(--slot-available-bg);
+  border: 1px solid var(--slot-available-border);
+  color: var(--slot-available-text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表單欄位群組 */
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-field__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.form-field__required {
+  color: var(--color-danger);
+}
+
+.form-control {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 1.45;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.form-control::placeholder {
+  color: var(--color-text-muted);
+}
+
+/* 明確 Focus Ring 外框高亮 */
+.form-control:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+textarea.form-control {
+  resize: vertical;
+  min-height: 84px;
+}
+
+/* 欄位驗證失敗紅框（.is-invalid） */
+.form-control.is-invalid,
+.form-field.is-invalid .form-control {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.16);
+}
+
+.form-field__error {
+  display: none;
+  font-size: 12px;
+  color: var(--color-danger);
+}
+
+.form-field.is-invalid .form-field__error {
+  display: block;
+}
+
+/* 表單層級回饋訊息 */
+.booking-form__feedback {
+  display: none;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.booking-form__feedback.is-success {
+  display: block;
+  background-color: var(--status-accepted-bg);
+  color: var(--status-accepted-text);
+}
+
+/* 彈窗底部操作按鈕列 */
+.booking-modal__footer {
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-border);
+  background-color: var(--color-bg-main);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  flex-shrink: 0;
 }

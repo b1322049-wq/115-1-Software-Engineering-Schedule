@@ -136,19 +136,57 @@
   updateSelectionBar();
 
   /* ------------------------------------------------------------------------
-     4. 預約彈窗與通知抽屜開關鉤子
+     4. 預約彈窗、多選時段帶入與表單驗證、通知抽屜開關鉤子
      [組員對接點 - 組員 2：預約 / 通知功能]
      ------------------------------------------------------------------------ */
   const bookingModal = document.getElementById('bookingModal');
+  const bookingForm = document.getElementById('bookingForm');
+  const bookingTargetDisplay = document.getElementById('bookingTargetDisplay');
+  const bookingSlotsList = document.getElementById('bookingSlotsList');
+  const bookingTitleInput = document.getElementById('bookingTitle');
+  const bookingContactInput = document.getElementById('bookingContact');
+  const bookingFormFeedback = document.getElementById('bookingFormFeedback');
   const closeModalBtn = document.getElementById('closeModalBtn');
+  const cancelBookingBtn = document.getElementById('cancelBookingBtn');
   const openDrawerBtn = document.getElementById('openDrawerBtn');
   const closeDrawerBtn = document.getElementById('closeDrawerBtn');
   const notificationDrawer = document.getElementById('notificationDrawer');
 
+  function clearFormValidation() {
+    if (!bookingForm) return;
+    bookingForm.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+    if (bookingFormFeedback) {
+      bookingFormFeedback.textContent = '';
+      bookingFormFeedback.classList.remove('is-success');
+    }
+  }
+
+  function populateBookingModal() {
+    if (bookingTargetDisplay && activeTargetName) {
+      bookingTargetDisplay.textContent = activeTargetName.textContent.trim();
+    }
+    if (bookingSlotsList) {
+      bookingSlotsList.innerHTML = '';
+      getSelectedSlots().forEach((slot) => {
+        const chip = document.createElement('span');
+        chip.className = 'slot-chip';
+        chip.textContent = `${slot.dataset.date} ${slot.dataset.time}`;
+        bookingSlotsList.appendChild(chip);
+      });
+    }
+    clearFormValidation();
+  }
+
   function toggleModal(open) {
     if (!bookingModal) return;
+    if (open) {
+      populateBookingModal();
+    }
     bookingModal.classList.toggle('is-open', open);
     bookingModal.setAttribute('aria-hidden', String(!open));
+    if (open && bookingTitleInput) {
+      bookingTitleInput.focus();
+    }
   }
 
   function toggleDrawer(open) {
@@ -161,13 +199,16 @@
   if (selectionConfirmBtn) {
     selectionConfirmBtn.addEventListener('click', () => {
       if (getSelectedSlots().length === 0) return;
-      // TODO [組員 2 / 組員 4]：將 getSelectedSlots() 的 data-date / data-time 寫入預約彈窗表單清單
       toggleModal(true);
     });
   }
 
   if (closeModalBtn) {
     closeModalBtn.addEventListener('click', () => toggleModal(false));
+  }
+
+  if (cancelBookingBtn) {
+    cancelBookingBtn.addEventListener('click', () => toggleModal(false));
   }
 
   if (bookingModal) {
@@ -178,6 +219,50 @@
     });
   }
 
+  // 輸入時即時清除單一欄位的 .is-invalid 狀態
+  [bookingTitleInput, bookingContactInput].forEach((input) => {
+    if (!input) return;
+    input.addEventListener('input', () => {
+      input.classList.remove('is-invalid');
+      const field = input.closest('.form-field');
+      if (field) field.classList.remove('is-invalid');
+    });
+  });
+
+  if (bookingForm) {
+    bookingForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      let isValid = true;
+
+      [bookingTitleInput, bookingContactInput].forEach((input) => {
+        if (!input) return;
+        const field = input.closest('.form-field');
+        const empty = input.value.trim() === '';
+        input.classList.toggle('is-invalid', empty);
+        if (field) field.classList.toggle('is-invalid', empty);
+        if (empty) isValid = false;
+      });
+
+      if (!isValid) return;
+
+      // TODO [組員 2 / 組員 5]：改為呼叫後端 API 送出預約資料（包含對象、多選時段、主題、聯絡方式、備註）
+      if (bookingFormFeedback) {
+        bookingFormFeedback.textContent = '已送出預約邀請（前端展示模式，待串接後端 API）';
+        bookingFormFeedback.classList.add('is-success');
+      }
+    });
+  }
+
+  // 按 Escape 鍵關閉彈窗或通知抽屜
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (bookingModal && bookingModal.classList.contains('is-open')) {
+      toggleModal(false);
+    } else if (notificationDrawer && notificationDrawer.classList.contains('is-open')) {
+      toggleDrawer(false);
+    }
+  });
+
   if (openDrawerBtn) {
     openDrawerBtn.addEventListener('click', () => {
       const isOpen = notificationDrawer && notificationDrawer.classList.contains('is-open');
@@ -187,5 +272,68 @@
 
   if (closeDrawerBtn) {
     closeDrawerBtn.addEventListener('click', () => toggleDrawer(false));
+  }
+
+  /* ------------------------------------------------------------------------
+     5. 通知抽屜雙頁籤切換與審核卡片（接受 / 拒絕）互動
+     [組員對接點 - 組員 2：預約 / 通知功能]
+     ------------------------------------------------------------------------ */
+  const drawerTabs = document.querySelectorAll('.drawer-tab');
+  const drawerPanels = document.querySelectorAll('.drawer-panel');
+  const tabPanelReceived = document.getElementById('tabPanelReceived');
+  const headerPendingBadge = document.getElementById('headerPendingBadge');
+  const receivedPendingCount = document.getElementById('receivedPendingCount');
+
+  function updatePendingBadges() {
+    if (!tabPanelReceived) return;
+    const pendingCount = tabPanelReceived.querySelectorAll('.request-card:not(.is-processed) .badge-pending').length;
+    if (headerPendingBadge) headerPendingBadge.textContent = String(pendingCount);
+    if (receivedPendingCount) receivedPendingCount.textContent = String(pendingCount);
+  }
+
+  drawerTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const targetTab = tab.dataset.tab;
+      drawerTabs.forEach((btn) => {
+        const active = btn === tab;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+      drawerPanels.forEach((panel) => {
+        panel.classList.toggle('is-active', panel.dataset.tabPanel === targetTab);
+      });
+    });
+  });
+
+  if (tabPanelReceived) {
+    tabPanelReceived.addEventListener('click', (event) => {
+      const actionBtn = event.target.closest('[data-action]');
+      if (!actionBtn) return;
+
+      const card = actionBtn.closest('.request-card');
+      if (!card || card.classList.contains('is-processed')) return;
+
+      const action = actionBtn.dataset.action;
+      const badge = card.querySelector('.request-card__badge');
+
+      if (badge) {
+        badge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
+        if (action === 'accept') {
+          badge.classList.add('badge-accepted');
+          badge.textContent = '已接受';
+        } else if (action === 'reject') {
+          badge.classList.add('badge-rejected');
+          badge.textContent = '已拒絕';
+        }
+      }
+
+      card.classList.add('is-processed');
+      card.querySelectorAll('[data-action]').forEach((btn) => {
+        btn.disabled = true;
+      });
+
+      // TODO [組員 2 / 組員 5]：依 card.dataset.requestId 與 action 呼叫後端 API 更新審核狀態並同步行事曆
+      updatePendingBadges();
+    });
   }
 })();

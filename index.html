@@ -67,12 +67,12 @@
                 type="button"
                 class="sidebar-item"
                 data-view-type="person"
-                data-target-id="u-chen"
+                data-target-id="u-b"
               >
-                <span class="avatar avatar--teal" aria-hidden="true">陳</span>
+                <span class="avatar avatar--teal" aria-hidden="true">B</span>
                 <span class="sidebar-item__info">
-                  <span class="sidebar-item__name">陳小華</span>
-                  <span class="sidebar-item__meta">@chen_02</span>
+                  <span class="sidebar-item__name">B</span>
+                  <span class="sidebar-item__meta">@user_b</span>
                 </span>
               </button>
             </li>
@@ -81,12 +81,12 @@
                 type="button"
                 class="sidebar-item"
                 data-view-type="person"
-                data-target-id="u-lin"
+                data-target-id="u-c"
               >
-                <span class="avatar avatar--amber" aria-hidden="true">林</span>
+                <span class="avatar avatar--amber" aria-hidden="true">C</span>
                 <span class="sidebar-item__info">
-                  <span class="sidebar-item__name">林子涵</span>
-                  <span class="sidebar-item__meta">@lin_03</span>
+                  <span class="sidebar-item__name">C</span>
+                  <span class="sidebar-item__meta">@user_c</span>
                 </span>
               </button>
             </li>
@@ -95,12 +95,12 @@
                 type="button"
                 class="sidebar-item"
                 data-view-type="person"
-                data-target-id="u-wu"
+                data-target-id="u-d"
               >
-                <span class="avatar avatar--rose" aria-hidden="true">吳</span>
+                <span class="avatar avatar--rose" aria-hidden="true">D</span>
                 <span class="sidebar-item__info">
-                  <span class="sidebar-item__name">吳宇軒</span>
-                  <span class="sidebar-item__meta">@wu_04</span>
+                  <span class="sidebar-item__name">D</span>
+                  <span class="sidebar-item__meta">@user_d</span>
                 </span>
               </button>
             </li>
@@ -154,11 +154,11 @@
       </nav>
 
       <!-- 底部固定個人 ID 列 -->
-      <div class="sidebar-user" id="currentUserCard" data-user-id="u-ming">
-        <span class="avatar" aria-hidden="true">王</span>
+      <div class="sidebar-user" id="currentUserCard" data-user-id="u-a">
+        <span class="avatar" aria-hidden="true">A</span>
         <div class="sidebar-user__info">
-          <span class="sidebar-user__name">王小明</span>
-          <span class="sidebar-user__id">@ming_01</span>
+          <span class="sidebar-user__name">A</span>
+          <span class="sidebar-user__id">@user_a</span>
         </div>
       </div>
     </aside>
@@ -189,11 +189,11 @@
             <!-- 群組成員頭像列（切換個人模式時由 JS 隱藏） -->
             <div class="header-members" id="groupMembersBar" aria-label="群組成員">
               <div class="header-members__stack">
-                <span class="avatar header-members__avatar" title="王小明">王</span>
-                <span class="avatar avatar--teal header-members__avatar" title="陳小華">陳</span>
-                <span class="avatar avatar--amber header-members__avatar" title="林子涵">林</span>
-                <span class="avatar avatar--rose header-members__avatar" title="吳宇軒">吳</span>
-                <span class="avatar avatar--self header-members__avatar" title="張雅婷">張</span>
+                <span class="avatar header-members__avatar" title="A">A</span>
+                <span class="avatar avatar--teal header-members__avatar" title="B">B</span>
+                <span class="avatar avatar--amber header-members__avatar" title="C">C</span>
+                <span class="avatar avatar--rose header-members__avatar" title="D">D</span>
+                <span class="avatar avatar--self header-members__avatar" title="E">E</span>
               </div>
               <span class="header-members__count">5 人</span>
             </div>
@@ -219,7 +219,7 @@
               aria-expanded="false"
             >
               <span>預約審核</span>
-              <span class="header-notify-badge" aria-label="待審核數量">2</span>
+              <span class="header-notify-badge" id="headerPendingBadge" aria-label="待審核數量">2</span>
             </button>
           </div>
         </div>
@@ -415,7 +415,7 @@
           </div>
         </main>
 
-        <!-- 模組 C：通知與預約審核看板（階段 4 實作完整內容；JS 切換 .is-open 控制顯示） -->
+        <!-- 模組 C：通知與預約審核看板（JS 切換 .is-open 控制顯示） -->
         <aside
           id="notificationDrawer"
           class="notification-drawer"
@@ -426,8 +426,163 @@
             <h2 class="notification-drawer__title">預約審核通知</h2>
             <button type="button" id="closeDrawerBtn" class="btn btn-secondary btn-icon" aria-label="關閉通知面板">✕</button>
           </div>
+
+          <!-- 雙頁籤切換列：收到的預約 / 發出的預約 -->
+          <div class="drawer-tabs" role="tablist" aria-label="通知分類">
+            <button
+              type="button"
+              class="drawer-tab is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tabPanelReceived"
+              data-tab="received"
+            >
+              <span>收到的預約</span>
+              <span class="drawer-tab__count" id="receivedPendingCount">2</span>
+            </button>
+            <button
+              type="button"
+              class="drawer-tab"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tabPanelSent"
+              data-tab="sent"
+            >
+              <span>發出的預約</span>
+            </button>
+          </div>
+
           <div class="notification-drawer__body" id="requestList">
-            <!-- 雙頁籤與審核卡片 .request-card 將於階段 4 填入 -->
+            <!-- 頁籤 1：收到的預約（需審核） -->
+            <div id="tabPanelReceived" class="drawer-panel is-active" role="tabpanel" data-tab-panel="received">
+              <!-- 卡片 1：待確認 + 超過 40 字長文字防呆測試 -->
+              <article class="request-card" data-request-id="req-101">
+                <div class="request-card__top">
+                  <div class="request-card__sender">
+                    <span class="avatar avatar--teal" aria-hidden="true">B</span>
+                    <div class="request-card__sender-info">
+                      <span class="request-card__name">B</span>
+                      <span class="request-card__meta">@user_b · 10 分鐘前</span>
+                    </div>
+                  </div>
+                  <span class="request-card__badge badge-pending">待確認</span>
+                </div>
+                <p class="request-card__subject">軟體工程期末專題 API 對接討論</p>
+                <div class="request-card__slots">
+                  <span class="slot-chip">2026-12-03 10:00</span>
+                  <span class="slot-chip">2026-12-03 11:00</span>
+                </div>
+                <p class="request-card__note">想先確認前端行事曆的時段格式與後端資料庫欄位對應方式，另外也想一起討論多選送出後的錯誤處理、狀態回傳以及下週展示前的整合測試排程，如果可以的話我們線上同步畫面確認細節！</p>
+                <div class="request-card__actions">
+                  <button type="button" class="btn btn-accept" data-action="accept">接受</button>
+                  <button type="button" class="btn btn-reject" data-action="reject">拒絕</button>
+                </div>
+              </article>
+
+              <!-- 卡片 2：待確認 -->
+              <article class="request-card" data-request-id="req-102">
+                <div class="request-card__top">
+                  <div class="request-card__sender">
+                    <span class="avatar avatar--amber" aria-hidden="true">C</span>
+                    <div class="request-card__sender-info">
+                      <span class="request-card__name">C</span>
+                      <span class="request-card__meta">@user_c · 1 小時前</span>
+                    </div>
+                  </div>
+                  <span class="request-card__badge badge-pending">待確認</span>
+                </div>
+                <p class="request-card__subject">群組權限與 ID 登入流程確認</p>
+                <div class="request-card__slots">
+                  <span class="slot-chip">2026-12-04 14:00</span>
+                </div>
+                <p class="request-card__note">確認登入後如何把使用者 ID 與群組清單帶入左側欄。</p>
+                <div class="request-card__actions">
+                  <button type="button" class="btn btn-accept" data-action="accept">接受</button>
+                  <button type="button" class="btn btn-reject" data-action="reject">拒絕</button>
+                </div>
+              </article>
+
+              <!-- 卡片 3：已處理（.is-processed 弱化操作鈕範例） -->
+              <article class="request-card is-processed" data-request-id="req-103">
+                <div class="request-card__top">
+                  <div class="request-card__sender">
+                    <span class="avatar avatar--rose" aria-hidden="true">D</span>
+                    <div class="request-card__sender-info">
+                      <span class="request-card__name">D</span>
+                      <span class="request-card__meta">@user_d · 昨天</span>
+                    </div>
+                  </div>
+                  <span class="request-card__badge badge-accepted">已接受</span>
+                </div>
+                <p class="request-card__subject">UI 走查會議</p>
+                <div class="request-card__slots">
+                  <span class="slot-chip">2026-12-04 16:00</span>
+                </div>
+                <p class="request-card__note">確認 768px 與 375px 手機版斷點沒有跑版。</p>
+                <div class="request-card__actions">
+                  <button type="button" class="btn btn-accept" data-action="accept" disabled>接受</button>
+                  <button type="button" class="btn btn-reject" data-action="reject" disabled>拒絕</button>
+                </div>
+              </article>
+            </div>
+
+            <!-- 頁籤 2：發出的預約（僅檢視對方回覆狀態：待確認 / 已接受 / 已拒絕） -->
+            <div id="tabPanelSent" class="drawer-panel" role="tabpanel" data-tab-panel="sent">
+              <article class="request-card" data-request-id="req-201">
+                <div class="request-card__top">
+                  <div class="request-card__sender">
+                    <span class="avatar avatar--group" aria-hidden="true">軟</span>
+                    <div class="request-card__sender-info">
+                      <span class="request-card__name">專題五人組</span>
+                      <span class="request-card__meta">群組預約 · 30 分鐘前</span>
+                    </div>
+                  </div>
+                  <span class="request-card__badge badge-pending">待確認</span>
+                </div>
+                <p class="request-card__subject">期末簡報分工與彩排</p>
+                <div class="request-card__slots">
+                  <span class="slot-chip">2026-12-05 14:00</span>
+                </div>
+                <p class="request-card__note">等待其他組員確認本週六下午是否全員可參與。</p>
+              </article>
+
+              <article class="request-card" data-request-id="req-202">
+                <div class="request-card__top">
+                  <div class="request-card__sender">
+                    <span class="avatar avatar--teal" aria-hidden="true">B</span>
+                    <div class="request-card__sender-info">
+                      <span class="request-card__name">B</span>
+                      <span class="request-card__meta">@user_b · 昨天</span>
+                    </div>
+                  </div>
+                  <span class="request-card__badge badge-accepted">已接受</span>
+                </div>
+                <p class="request-card__subject">專題進度開會</p>
+                <div class="request-card__slots">
+                  <span class="slot-chip">2026-11-30 10:00</span>
+                  <span class="slot-chip">2026-11-30 11:00</span>
+                </div>
+                <p class="request-card__note">對方已接受預約並同步顯示於雙方行事曆。</p>
+              </article>
+
+              <article class="request-card" data-request-id="req-203">
+                <div class="request-card__top">
+                  <div class="request-card__sender">
+                    <span class="avatar avatar--amber" aria-hidden="true">C</span>
+                    <div class="request-card__sender-info">
+                      <span class="request-card__name">C</span>
+                      <span class="request-card__meta">@user_c · 2 天前</span>
+                    </div>
+                  </div>
+                  <span class="request-card__badge badge-rejected">已拒絕</span>
+                </div>
+                <p class="request-card__subject">臨時加開討論</p>
+                <div class="request-card__slots">
+                  <span class="slot-chip">2026-12-01 11:00</span>
+                </div>
+                <p class="request-card__note">該時段臨時有課，改約其他空檔。</p>
+              </article>
+            </div>
           </div>
         </aside>
       </div>
@@ -450,7 +605,72 @@
         <button type="button" id="closeModalBtn" class="btn btn-secondary btn-icon" aria-label="關閉預約視窗">✕</button>
       </div>
       <form id="bookingForm" class="booking-form" novalidate>
-        <!-- 預約對象、多選時段清單與表單欄位將於階段 3 填入 -->
+        <div class="booking-form__body">
+          <!-- 預約對象與多選時段唯讀摘要 -->
+          <div class="booking-summary">
+            <div class="booking-summary__row">
+              <span class="booking-summary__label">預約對象</span>
+              <span class="booking-summary__target" id="bookingTargetDisplay">專題五人組</span>
+            </div>
+            <div class="booking-summary__row">
+              <span class="booking-summary__label">已選預約時段</span>
+              <div class="booking-slots-list" id="bookingSlotsList">
+                <span class="slot-chip">2026-12-02 14:00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 預約主題（必填） -->
+          <div class="form-field" data-field="title">
+            <label class="form-field__label" for="bookingTitle">
+              預約主題 <span class="form-field__required" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="bookingTitle"
+              name="title"
+              class="form-control"
+              placeholder="例如：專題進度討論、API 規格對接"
+              required
+            >
+            <span class="form-field__error">請輸入預約主題</span>
+          </div>
+
+          <!-- 聯絡方式（必填） -->
+          <div class="form-field" data-field="contact">
+            <label class="form-field__label" for="bookingContact">
+              聯絡方式 <span class="form-field__required" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="bookingContact"
+              name="contact"
+              class="form-control"
+              placeholder="Email、Line ID 或手機號碼"
+              required
+            >
+            <span class="form-field__error">請輸入聯絡方式</span>
+          </div>
+
+          <!-- 備註說明（選填） -->
+          <div class="form-field" data-field="note">
+            <label class="form-field__label" for="bookingNote">備註說明</label>
+            <textarea
+              id="bookingNote"
+              name="note"
+              class="form-control"
+              rows="3"
+              placeholder="補充會議地點、線上連結或事前準備事項（選填）"
+            ></textarea>
+          </div>
+
+          <div id="bookingFormFeedback" class="booking-form__feedback" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="booking-modal__footer">
+          <button type="button" id="cancelBookingBtn" class="btn btn-secondary">取消</button>
+          <button type="submit" id="submitBookingBtn" class="btn btn-primary">確認送出</button>
+        </div>
       </form>
     </div>
   </div>
