@@ -261,15 +261,158 @@
             </ul>
           </section>
 
-          <!-- 行事曆網格容器（階段 2 填入 7 天 × 時段 Grid 與多選浮動列） -->
+          <!-- 行事曆網格容器（7 天 × 09:00–18:00，含 5 種時段狀態與完整 data-* 鉤子） -->
           <section class="calendar-shell" aria-label="時段預約網格">
-            <div class="calendar" id="calendarGrid">
-              <div class="calendar-placeholder">
-                <p><strong>模組 A：行事曆時間網格容器（已就緒）</strong></p>
-                <p>將於階段 2 建立 7 天 × 時段 CSS Grid、5 種時段狀態與多選浮動操作列。</p>
+            <div class="calendar-scroll">
+              <div class="calendar" id="calendarGrid" role="grid" aria-label="本週可預約時段">
+                <!-- 表頭列：左上角 + 週一至週日 -->
+                <div class="calendar__corner" role="columnheader">時間</div>
+                <div class="calendar__day-header" role="columnheader" data-date="2026-11-30">
+                  <span class="calendar__day-week">週一</span>
+                  <span class="calendar__day-date">30</span>
+                </div>
+                <div class="calendar__day-header" role="columnheader" data-date="2026-12-01">
+                  <span class="calendar__day-week">週二</span>
+                  <span class="calendar__day-date">1</span>
+                </div>
+                <div class="calendar__day-header calendar__day-header--today" role="columnheader" data-date="2026-12-02">
+                  <span class="calendar__day-week">週三 · 今日</span>
+                  <span class="calendar__day-date">2</span>
+                </div>
+                <div class="calendar__day-header" role="columnheader" data-date="2026-12-03">
+                  <span class="calendar__day-week">週四</span>
+                  <span class="calendar__day-date">3</span>
+                </div>
+                <div class="calendar__day-header" role="columnheader" data-date="2026-12-04">
+                  <span class="calendar__day-week">週五</span>
+                  <span class="calendar__day-date">4</span>
+                </div>
+                <div class="calendar__day-header" role="columnheader" data-date="2026-12-05">
+                  <span class="calendar__day-week">週六</span>
+                  <span class="calendar__day-date">5</span>
+                </div>
+                <div class="calendar__day-header" role="columnheader" data-date="2026-12-06">
+                  <span class="calendar__day-week">週日</span>
+                  <span class="calendar__day-date">6</span>
+                </div>
+
+                <!-- 09:00 -->
+                <div class="calendar__time" role="rowheader">09:00</div>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-11-30" data-time="09:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-01" data-time="09:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-02" data-time="09:00" aria-pressed="false"><span class="calendar__slot-label">3/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-03" data-time="09:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-04" data-time="09:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-05" data-time="09:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="09:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 10:00 -->
+                <div class="calendar__time" role="rowheader">10:00</div>
+                <button type="button" class="calendar__slot slot-booked" data-date="2026-11-30" data-time="10:00" aria-disabled="true"><span class="calendar__slot-label">專題進度開會</span><span class="calendar__slot-sub">共同預約 · 5人</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-01" data-time="10:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-02" data-time="10:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-03" data-time="10:00" aria-pressed="false"><span class="calendar__slot-label">4/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-04" data-time="10:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-05" data-time="10:00" aria-pressed="false"><span class="calendar__slot-label">3/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="10:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 11:00 -->
+                <div class="calendar__time" role="rowheader">11:00</div>
+                <button type="button" class="calendar__slot slot-booked" data-date="2026-11-30" data-time="11:00" aria-disabled="true"><span class="calendar__slot-label">專題進度開會</span><span class="calendar__slot-sub">共同預約 · 5人</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-01" data-time="11:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-02" data-time="11:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-03" data-time="11:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-04" data-time="11:00" aria-pressed="false"><span class="calendar__slot-label">4/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-05" data-time="11:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-06" data-time="11:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+
+                <!-- 12:00 -->
+                <div class="calendar__time" role="rowheader">12:00</div>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-11-30" data-time="12:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-01" data-time="12:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-02" data-time="12:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-03" data-time="12:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-04" data-time="12:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-05" data-time="12:00" aria-pressed="false"><span class="calendar__slot-label">3/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="12:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 13:00 -->
+                <div class="calendar__time" role="rowheader">13:00</div>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-11-30" data-time="13:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-01" data-time="13:00" aria-pressed="false"><span class="calendar__slot-label">4/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-02" data-time="13:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-booked" data-date="2026-12-03" data-time="13:00" aria-disabled="true"><span class="calendar__slot-label">API 規格對接</span><span class="calendar__slot-sub">共同預約 · 3人</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-04" data-time="13:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-05" data-time="13:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="13:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 14:00（預設於 2026-12-02 14:00 展示 .is-selected） -->
+                <div class="calendar__time" role="rowheader">14:00</div>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-11-30" data-time="14:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-01" data-time="14:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available is-selected" data-date="2026-12-02" data-time="14:00" aria-pressed="true"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-booked" data-date="2026-12-03" data-time="14:00" aria-disabled="true"><span class="calendar__slot-label">API 規格對接</span><span class="calendar__slot-sub">共同預約 · 3人</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-04" data-time="14:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-05" data-time="14:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-06" data-time="14:00" aria-pressed="false"><span class="calendar__slot-label">3/5 人有空</span></button>
+
+                <!-- 15:00 -->
+                <div class="calendar__time" role="rowheader">15:00</div>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-11-30" data-time="15:00" aria-pressed="false"><span class="calendar__slot-label">3/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-01" data-time="15:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-02" data-time="15:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-03" data-time="15:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-04" data-time="15:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-05" data-time="15:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="15:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 16:00 -->
+                <div class="calendar__time" role="rowheader">16:00</div>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-11-30" data-time="16:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-01" data-time="16:00" aria-pressed="false"><span class="calendar__slot-label">4/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-02" data-time="16:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-03" data-time="16:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-booked" data-date="2026-12-04" data-time="16:00" aria-disabled="true"><span class="calendar__slot-label">UI 走查會議</span><span class="calendar__slot-sub">共同預約 · 4人</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-05" data-time="16:00" aria-pressed="false"><span class="calendar__slot-label">4/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="16:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 17:00 -->
+                <div class="calendar__time" role="rowheader">17:00</div>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-11-30" data-time="17:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-01" data-time="17:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-02" data-time="17:00" aria-pressed="false"><span class="calendar__slot-label">3/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-03" data-time="17:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-04" data-time="17:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-05" data-time="17:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="17:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+
+                <!-- 18:00 -->
+                <div class="calendar__time" role="rowheader">18:00</div>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-11-30" data-time="18:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-01" data-time="18:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-02" data-time="18:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-partial" data-date="2026-12-03" data-time="18:00" aria-pressed="false"><span class="calendar__slot-label">4/5 人有空</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-04" data-time="18:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
+                <button type="button" class="calendar__slot slot-busy" data-date="2026-12-05" data-time="18:00" aria-disabled="true"><span class="calendar__slot-label">忙碌時段</span></button>
+                <button type="button" class="calendar__slot slot-available" data-date="2026-12-06" data-time="18:00" aria-pressed="false"><span class="calendar__slot-label">可預約</span><span class="calendar__slot-sub">5/5 有空</span></button>
               </div>
             </div>
           </section>
+
+          <!-- 多選浮動操作列（對接組員 4：選取 1 個以上時段時加上 .is-open 顯示） -->
+          <div id="selectionBar" class="selection-bar is-open" role="region" aria-label="已選取時段操作列">
+            <div class="selection-bar__info">
+              <span class="selection-bar__badge" id="selectedCount">1</span>
+              <div>
+                <p class="selection-bar__text">已選取時段</p>
+                <p class="selection-bar__hint" id="selectedSummary">12-02 14:00</p>
+              </div>
+            </div>
+            <div class="selection-bar__actions">
+              <button type="button" id="clearSelectionBtn" class="btn btn-secondary">清除選取</button>
+              <button type="button" id="openBookingFromBarBtn" class="btn btn-primary">確認預約</button>
+            </div>
+          </div>
         </main>
 
         <!-- 模組 C：通知與預約審核看板（階段 4 實作完整內容；JS 切換 .is-open 控制顯示） -->
@@ -311,5 +454,8 @@
       </form>
     </div>
   </div>
+
+  <!-- 輕量 UI 互動腳本（可由各功能組員依標註對接點自由修改／串接 API） -->
+  <script src="./js/ui-interactions.js" defer></script>
 </body>
 </html>
