@@ -147,11 +147,18 @@
 
   .calendar-toolbar__nav {
     flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .calendar-toolbar__stepper {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .calendar-toolbar__range {
-    font-size: 14px;
+    font-size: 13px;
     padding: 0 var(--space-1);
+    white-space: normal;
   }
 
   .calendar-legend {

@@ -26,11 +26,27 @@
   const WEEK_NAMES = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
 
   const MEMBERS = {
-    A: { name: 'A', avatarClass: '' },
-    B: { name: 'B', avatarClass: 'avatar--teal' },
-    C: { name: 'C', avatarClass: 'avatar--amber' },
-    D: { name: 'D', avatarClass: 'avatar--rose' },
-    E: { name: 'E', avatarClass: 'avatar--self' }
+    A: { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' },
+    B: { id: 'u-b', name: 'B', handle: '@user_b', avatarClass: 'avatar--teal' },
+    C: { id: 'u-c', name: 'C', handle: '@user_c', avatarClass: 'avatar--amber' },
+    D: { id: 'u-d', name: 'D', handle: '@user_d', avatarClass: 'avatar--rose' },
+    E: { id: 'u-e', name: 'E', handle: '@user_e', avatarClass: 'avatar--self' }
+  };
+
+  // 各群組成員狀態（供頂部頭像列、邀請好友與同意入群同步更新）
+  const GROUP_MEMBERS = {
+    'g-se-team': [
+      { id: 'u-a', name: 'A', avatarClass: '' },
+      { id: 'u-b', name: 'B', avatarClass: 'avatar--teal' },
+      { id: 'u-c', name: 'C', avatarClass: 'avatar--amber' },
+      { id: 'u-d', name: 'D', avatarClass: 'avatar--rose' },
+      { id: 'u-e', name: 'E', avatarClass: 'avatar--self' }
+    ],
+    'g-study': [
+      { id: 'u-a', name: 'A', avatarClass: '' },
+      { id: 'u-b', name: 'B', avatarClass: 'avatar--teal' },
+      { id: 'u-c', name: 'C', avatarClass: 'avatar--amber' }
+    ]
   };
 
   // 產生 08:00, 08:30, ..., 23:30（共 32 個半小時區間，最後一格為 23:30–24:00）
@@ -506,7 +522,33 @@
   const activeTargetName = document.getElementById('activeTargetName');
   const activeTargetMeta = document.getElementById('activeTargetMeta');
   const groupMembersBar = document.getElementById('groupMembersBar');
+  const groupMembersStack = document.getElementById('groupMembersStack');
+  const groupMembersCount = document.getElementById('groupMembersCount');
+  const groupList = document.getElementById('groupList');
   const mobileMedia = window.matchMedia('(max-width: 1024px)');
+
+  function renderGroupMembersBar(groupId) {
+    if (!groupMembersStack || !groupMembersCount) return;
+    const members = GROUP_MEMBERS[groupId] || [{ id: 'u-a', name: 'A', avatarClass: '' }];
+    groupMembersStack.innerHTML = '';
+    members.forEach((member) => {
+      const av = document.createElement('span');
+      av.className = `avatar${member.avatarClass ? ` ${member.avatarClass}` : ''} header-members__avatar`;
+      av.title = member.name;
+      av.textContent = member.name.charAt(0).toUpperCase();
+      groupMembersStack.appendChild(av);
+    });
+    groupMembersCount.textContent = `${members.length} 人`;
+  }
+
+  function syncGroupSidebarMeta(groupId) {
+    if (!groupList) return;
+    const btn = groupList.querySelector(`.sidebar-item[data-target-id="${groupId}"]`);
+    const members = GROUP_MEMBERS[groupId];
+    if (!btn || !members) return;
+    const metaEl = btn.querySelector('.sidebar-item__meta');
+    if (metaEl) metaEl.textContent = `${members.length} 位成員 · 共同空檔`;
+  }
 
   function toggleSidebarDrawer(open) {
     if (!appSidebar) return;
@@ -555,6 +597,7 @@
     if (viewType === 'group') {
       if (activeTargetMeta) activeTargetMeta.textContent = '群組時間表 · 頭像標示該時段無法參與的成員';
       if (groupMembersBar) groupMembersBar.style.display = 'flex';
+      renderGroupMembersBar(targetId);
       if (selectionConfirmBtn) selectionConfirmBtn.textContent = '確認預約';
     } else if (viewType === 'self') {
       if (activeTargetMeta) activeTargetMeta.textContent = '個人時間管理 · 拖曳選取時段以調整有空或忙碌';
@@ -570,11 +613,136 @@
     if (mobileMedia.matches) toggleSidebarDrawer(false);
   }
 
+  let suppressNextSidebarClick = false;
+
   if (appSidebar) {
     appSidebar.addEventListener('click', (event) => {
+      if (suppressNextSidebarClick) {
+        suppressNextSidebarClick = false;
+        return;
+      }
       const item = event.target.closest('.sidebar-item');
       if (!item) return;
       activateSidebarItem(item);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     3.5 左側好友／群組長按拖曳排序（順序插入，非兩者交換）
+     [組員對接點 - 組員 3 / 組員 5]
+     ------------------------------------------------------------------------ */
+  const LONG_PRESS_DELAY = 250;
+  const LONG_PRESS_MOVE_CANCEL = 8;
+
+  function initLongPressReorder(listEl) {
+    if (!listEl) return;
+
+    let holdTimer = null;
+    let isReordering = false;
+    let draggingLi = null;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+
+    function clearHoldTimer() {
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    }
+
+    function finishReorder() {
+      clearHoldTimer();
+      if (isReordering && draggingLi) {
+        draggingLi.classList.remove('is-dragging');
+        listEl.classList.remove('is-reordering');
+        suppressNextSidebarClick = true;
+        window.setTimeout(() => {
+          suppressNextSidebarClick = false;
+        }, 80);
+        // TODO [組員 3 / 組員 5]：將新的項目順序寫入後端 API
+      }
+      isReordering = false;
+      draggingLi = null;
+      activePointerId = null;
+    }
+
+    listEl.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const li = event.target.closest('li');
+      if (!li || li.parentElement !== listEl) return;
+
+      clearHoldTimer();
+      activePointerId = event.pointerId;
+      startX = event.clientX;
+      startY = event.clientY;
+      draggingLi = li;
+
+      holdTimer = window.setTimeout(() => {
+        if (!draggingLi) return;
+        isReordering = true;
+        draggingLi.classList.add('is-dragging');
+        listEl.classList.add('is-reordering');
+        closeContextMenu();
+      }, LONG_PRESS_DELAY);
+    });
+
+    window.addEventListener('pointermove', (event) => {
+      if (activePointerId === null || event.pointerId !== activePointerId) return;
+
+      if (!isReordering) {
+        const dx = Math.abs(event.clientX - startX);
+        const dy = Math.abs(event.clientY - startY);
+        if (dx > LONG_PRESS_MOVE_CANCEL || dy > LONG_PRESS_MOVE_CANCEL) {
+          clearHoldTimer();
+          draggingLi = null;
+          activePointerId = null;
+        }
+        return;
+      }
+
+      if (!draggingLi) return;
+      event.preventDefault();
+
+      // 依指標 Y 座標找出插入目標，使用 insertBefore 讓其餘項目按順序順移（非兩者交換）
+      const siblings = Array.from(listEl.children).filter(
+        (child) => child.tagName === 'LI' && child !== draggingLi
+      );
+      let insertTarget = null;
+      for (let i = 0; i < siblings.length; i += 1) {
+        const rect = siblings[i].getBoundingClientRect();
+        if (event.clientY < rect.top + rect.height / 2) {
+          insertTarget = siblings[i];
+          break;
+        }
+      }
+
+      if (insertTarget) {
+        if (draggingLi.nextElementSibling !== insertTarget) {
+          listEl.insertBefore(draggingLi, insertTarget);
+        }
+      } else if (listEl.lastElementChild !== draggingLi) {
+        listEl.appendChild(draggingLi);
+      }
+
+      // 若清單可捲動且靠近上下緣，自動微調捲軸
+      const listRect = listEl.getBoundingClientRect();
+      if (listEl.scrollHeight > listEl.clientHeight) {
+        if (event.clientY < listRect.top + 24) listEl.scrollTop -= 8;
+        else if (event.clientY > listRect.bottom - 24) listEl.scrollTop += 8;
+      }
+    });
+
+    window.addEventListener('pointerup', (event) => {
+      if (activePointerId !== null && event.pointerId === activePointerId) {
+        finishReorder();
+      }
+    });
+
+    window.addEventListener('pointercancel', (event) => {
+      if (activePointerId !== null && event.pointerId === activePointerId) {
+        finishReorder();
+      }
     });
   }
 
@@ -583,6 +751,7 @@
      [組員對接點 - 組員 3 / 組員 5]
      ------------------------------------------------------------------------ */
   const sidebarContextMenu = document.getElementById('sidebarContextMenu');
+  const ctxInviteGroupBtn = document.getElementById('ctxInviteGroupBtn');
   const ctxRenameBtn = document.getElementById('ctxRenameBtn');
   const ctxDeleteBtn = document.getElementById('ctxDeleteBtn');
   const renameTargetModal = document.getElementById('renameTargetModal');
@@ -603,8 +772,11 @@
     if (!sidebarContextMenu) return;
     contextTargetItem = item;
     const isGroup = item.dataset.viewType === 'group';
+    if (ctxInviteGroupBtn) {
+      ctxInviteGroupBtn.hidden = !isGroup;
+    }
     if (ctxDeleteBtn) {
-      ctxDeleteBtn.textContent = isGroup ? '刪除群組' : '刪除聯絡人';
+      ctxDeleteBtn.textContent = isGroup ? '✕ 刪除群組' : '✕ 刪除聯絡人';
     }
 
     sidebarContextMenu.classList.add('is-open');
@@ -658,6 +830,17 @@
       closeContextMenu();
       if (!contextTargetItem) return;
       toggleRenameModal(true);
+    });
+  }
+
+  if (ctxInviteGroupBtn) {
+    ctxInviteGroupBtn.addEventListener('click', () => {
+      closeContextMenu();
+      if (!contextTargetItem || contextTargetItem.dataset.viewType !== 'group') return;
+      const groupId = contextTargetItem.dataset.targetId;
+      const nameEl = contextTargetItem.querySelector('.sidebar-item__name');
+      const groupName = nameEl ? nameEl.textContent.trim() : '群組';
+      openGroupInviteModal('invite', groupId, groupName);
     });
   }
 
@@ -835,6 +1018,390 @@
     });
   }
 
+  // 啟用左側「個人好友」與「群組時間表」長按拖曳排序（順序插入，非兩者交換）
+  initLongPressReorder(friendList);
+  initLongPressReorder(groupList);
+
+  /* ------------------------------------------------------------------------
+     5.5 群組挑選好友加入＋發送入群邀請通知（對方同意後即時加入群組）
+     [組員對接點 - 組員 2 / 組員 3 / 組員 5]
+     ------------------------------------------------------------------------ */
+  const createGroupBtn = document.getElementById('createGroupBtn');
+  const inviteToGroupBtn = document.getElementById('inviteToGroupBtn');
+  const groupInviteModal = document.getElementById('groupInviteModal');
+  const groupInviteModalTitle = document.getElementById('groupInviteModalTitle');
+  const groupInviteForm = document.getElementById('groupInviteForm');
+  const groupNameField = document.getElementById('groupNameField');
+  const groupNameInput = document.getElementById('groupNameInput');
+  const groupTargetSummaryField = document.getElementById('groupTargetSummaryField');
+  const groupInviteTargetName = document.getElementById('groupInviteTargetName');
+  const groupFriendPickerField = document.getElementById('groupFriendPickerField');
+  const groupFriendPickerList = document.getElementById('groupFriendPickerList');
+  const groupFriendPickerError = document.getElementById('groupFriendPickerError');
+  const closeGroupInviteBtn = document.getElementById('closeGroupInviteBtn');
+  const cancelGroupInviteBtn = document.getElementById('cancelGroupInviteBtn');
+  const submitGroupInviteBtn = document.getElementById('submitGroupInviteBtn');
+
+  let groupModalMode = 'invite'; // 'invite' | 'create'
+  let groupModalTargetId = '';
+  let groupModalTargetName = '';
+  let createdGroupSeq = 1;
+  let groupInviteSeq = 1;
+
+  function getCurrentFriendsFromSidebar() {
+    if (!friendList) return [];
+    const items = friendList.querySelectorAll('.sidebar-item[data-view-type="person"]');
+    return Array.from(items).map((btn) => {
+      const id = btn.dataset.targetId || '';
+      const nameEl = btn.querySelector('.sidebar-item__name');
+      const metaEl = btn.querySelector('.sidebar-item__meta');
+      const avatarEl = btn.querySelector('.avatar');
+      let avatarClass = '';
+      if (avatarEl) {
+        const colorCls = Array.from(avatarEl.classList).find((c) => c.startsWith('avatar--'));
+        if (colorCls) avatarClass = colorCls;
+      }
+      return {
+        id,
+        name: nameEl ? nameEl.textContent.trim() : id,
+        handle: metaEl ? metaEl.textContent.trim() : '',
+        avatarClass
+      };
+    });
+  }
+
+  function createDynamicGroupSchedule(groupId, seedNum) {
+    return {
+      mode: 'group',
+      defaultSelected: [],
+      getSlot(dayIdx, timeStr, weekOffset) {
+        const mins = toMinutes(timeStr);
+        if (mins < 540 || mins >= 1320) return { state: 'busy', label: '忙碌時段' };
+        const members = GROUP_MEMBERS[groupId] || [];
+        const otherMembers = members.filter((m) => m.id !== 'u-a');
+        const hash = (dayIdx * 3 + Math.floor(mins / 60) + seedNum * 5 + Math.abs(weekOffset)) % 6;
+        if (hash === 0 && otherMembers.length > 0) {
+          return { state: 'partial', unavailable: [otherMembers[0]] };
+        }
+        if (hash === 2 && otherMembers.length > 1) {
+          return { state: 'partial', unavailable: [otherMembers[1]] };
+        }
+        if (hash === 4) return { state: 'busy', label: '忙碌時段' };
+        return { state: 'available', label: '全員可約' };
+      }
+    };
+  }
+
+  function renderFriendPickerOptions(existingMemberIds) {
+    if (!groupFriendPickerList) return;
+    const friends = getCurrentFriendsFromSidebar();
+    groupFriendPickerList.innerHTML = '';
+
+    if (friends.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'friend-picker__empty';
+      empty.textContent = '目前尚無好友，請先點擊左側「個人好友 ＋」新增好友。';
+      groupFriendPickerList.appendChild(empty);
+      return;
+    }
+
+    friends.forEach((friend) => {
+      const alreadyIn = existingMemberIds.has(friend.id);
+      const label = document.createElement('label');
+      label.className = `friend-picker__option${alreadyIn ? ' is-disabled' : ''}`;
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'friend-picker__checkbox';
+      checkbox.name = 'inviteFriend';
+      checkbox.value = friend.id;
+      checkbox.dataset.friendName = friend.name;
+      checkbox.dataset.friendHandle = friend.handle;
+      checkbox.dataset.friendAvatarClass = friend.avatarClass;
+      if (alreadyIn) {
+        checkbox.checked = true;
+        checkbox.disabled = true;
+      }
+
+      const av = document.createElement('span');
+      av.className = `avatar${friend.avatarClass ? ` ${friend.avatarClass}` : ''}`;
+      av.setAttribute('aria-hidden', 'true');
+      av.textContent = friend.name.charAt(0).toUpperCase();
+
+      const info = document.createElement('span');
+      info.className = 'friend-picker__info';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'friend-picker__name';
+      nameEl.textContent = friend.name;
+
+      const metaEl = document.createElement('span');
+      metaEl.className = 'friend-picker__meta';
+      metaEl.textContent = friend.handle || '個人好友';
+
+      info.append(nameEl, metaEl);
+      label.append(checkbox, av, info);
+
+      if (alreadyIn) {
+        const tag = document.createElement('span');
+        tag.className = 'friend-picker__tag';
+        tag.textContent = '已在群組';
+        label.appendChild(tag);
+      }
+
+      groupFriendPickerList.appendChild(label);
+    });
+  }
+
+  function toggleGroupInviteModal(open) {
+    if (!groupInviteModal) return;
+    groupInviteModal.classList.toggle('is-open', open);
+    groupInviteModal.setAttribute('aria-hidden', String(!open));
+    if (open) {
+      if (groupModalMode === 'create' && groupNameInput) groupNameInput.focus();
+    }
+  }
+
+  function openGroupInviteModal(mode, groupId, groupName) {
+    if (!groupInviteModal) return;
+    groupModalMode = mode;
+    groupModalTargetId = groupId || '';
+    groupModalTargetName = groupName || '';
+
+    if (groupInviteForm) {
+      groupInviteForm.reset();
+      groupInviteForm.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+    }
+
+    if (mode === 'create') {
+      if (groupInviteModalTitle) groupInviteModalTitle.textContent = '建立群組並邀請好友';
+      if (groupNameField) groupNameField.hidden = false;
+      if (groupTargetSummaryField) groupTargetSummaryField.hidden = true;
+      if (submitGroupInviteBtn) submitGroupInviteBtn.textContent = '建立並發送邀請';
+      renderFriendPickerOptions(new Set());
+    } else {
+      if (groupInviteModalTitle) groupInviteModalTitle.textContent = '邀請好友加入群組';
+      if (groupNameField) groupNameField.hidden = true;
+      if (groupTargetSummaryField) groupTargetSummaryField.hidden = false;
+      if (groupInviteTargetName) groupInviteTargetName.textContent = groupModalTargetName;
+      if (submitGroupInviteBtn) submitGroupInviteBtn.textContent = '發送入群邀請';
+      const existing = new Set((GROUP_MEMBERS[groupModalTargetId] || []).map((m) => m.id));
+      renderFriendPickerOptions(existing);
+    }
+
+    toggleGroupInviteModal(true);
+  }
+
+  if (createGroupBtn) {
+    createGroupBtn.addEventListener('click', () => {
+      openGroupInviteModal('create', '', '');
+    });
+  }
+
+  if (inviteToGroupBtn) {
+    inviteToGroupBtn.addEventListener('click', () => {
+      const activeGroupBtn = groupList
+        ? groupList.querySelector(`.sidebar-item[data-target-id="${currentTargetId}"]`)
+        : null;
+      const nameEl = activeGroupBtn ? activeGroupBtn.querySelector('.sidebar-item__name') : null;
+      const gName = nameEl ? nameEl.textContent.trim() : (activeTargetName ? activeTargetName.textContent.trim() : '群組');
+      openGroupInviteModal('invite', currentTargetId, gName);
+    });
+  }
+
+  if (closeGroupInviteBtn) closeGroupInviteBtn.addEventListener('click', () => toggleGroupInviteModal(false));
+  if (cancelGroupInviteBtn) cancelGroupInviteBtn.addEventListener('click', () => toggleGroupInviteModal(false));
+
+  if (groupInviteModal) {
+    groupInviteModal.addEventListener('click', (event) => {
+      if (event.target.hasAttribute('data-group-modal-close')) {
+        toggleGroupInviteModal(false);
+      }
+    });
+  }
+
+  if (groupNameInput) {
+    groupNameInput.addEventListener('input', () => {
+      groupNameInput.classList.remove('is-invalid');
+      if (groupNameField) groupNameField.classList.remove('is-invalid');
+    });
+  }
+
+  if (groupFriendPickerList) {
+    groupFriendPickerList.addEventListener('change', () => {
+      if (groupFriendPickerField) groupFriendPickerField.classList.remove('is-invalid');
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function appendGroupInviteNotifications(groupId, groupName, friendsToInvite) {
+    const tabSent = document.getElementById('tabPanelSent');
+    const tabReceived = document.getElementById('tabPanelReceived');
+    const safeGroupName = escapeHtml(groupName);
+    const safeGroupInitial = escapeHtml(groupName.charAt(0).toUpperCase());
+
+    friendsToInvite.forEach((friend) => {
+      const reqId = `grp-inv-${groupInviteSeq}`;
+      const sentId = `grp-sent-${groupInviteSeq}`;
+      const safeFriendName = escapeHtml(friend.name);
+      const safeFriendInitial = escapeHtml(friend.name.charAt(0).toUpperCase());
+      groupInviteSeq += 1;
+
+      // 1. 加入「發出的預約 / 通知」清單
+      if (tabSent) {
+        const sentCard = document.createElement('article');
+        sentCard.className = 'request-card';
+        sentCard.dataset.requestId = sentId;
+        sentCard.innerHTML = `
+          <div class="request-card__top">
+            <div class="request-card__sender">
+              <span class="avatar${friend.avatarClass ? ` ${friend.avatarClass}` : ''}" aria-hidden="true">${safeFriendInitial}</span>
+              <div class="request-card__sender-info">
+                <span class="request-card__name">${safeFriendName}</span>
+                <span class="request-card__meta">群組邀請 · 剛剛</span>
+              </div>
+            </div>
+            <span class="request-card__badge badge-pending">待確認</span>
+          </div>
+          <p class="request-card__subject">邀請加入群組「${safeGroupName}」</p>
+          <p class="request-card__note">已發送入群邀請給 ${safeFriendName}，等待對方點擊同意後加入群組。</p>
+        `;
+        tabSent.prepend(sentCard);
+      }
+
+      // 2. 同步加入「收到的預約 / 通知」以便前端單機即時模擬對方同意入群
+      if (tabReceived) {
+        const recvCard = document.createElement('article');
+        recvCard.className = 'request-card';
+        recvCard.dataset.requestId = reqId;
+        recvCard.dataset.requestType = 'group-invite';
+        recvCard.dataset.groupId = groupId;
+        recvCard.dataset.groupName = groupName;
+        recvCard.dataset.memberId = friend.id;
+        recvCard.dataset.memberName = friend.name;
+        recvCard.dataset.memberAvatarClass = friend.avatarClass;
+        recvCard.dataset.sentRequestId = sentId;
+        recvCard.innerHTML = `
+          <div class="request-card__top">
+            <div class="request-card__sender">
+              <span class="avatar avatar--group" aria-hidden="true">${safeGroupInitial}</span>
+              <div class="request-card__sender-info">
+                <span class="request-card__name">${safeGroupName}</span>
+                <span class="request-card__meta">群組入群邀請（對象：${safeFriendName}）· 剛剛</span>
+              </div>
+            </div>
+            <span class="request-card__badge badge-pending">待確認</span>
+          </div>
+          <p class="request-card__subject">邀請 ${safeFriendName} 加入「${safeGroupName}」</p>
+          <p class="request-card__note">對方收到此通知後點擊「同意加入」，即會自動加入「${safeGroupName}」成員清單。</p>
+          <div class="request-card__actions">
+            <button type="button" class="btn btn-accept" data-action="accept">同意加入</button>
+            <button type="button" class="btn btn-reject" data-action="reject">拒絕</button>
+          </div>
+        `;
+        tabReceived.prepend(recvCard);
+      }
+    });
+
+    updatePendingBadges();
+    // 自動切換至「收到的預約」頁籤並展開通知抽屜，方便立即確認與同意入群
+    const receivedTab = document.querySelector('.drawer-tab[data-tab="received"]');
+    if (receivedTab) receivedTab.click();
+    toggleDrawer(true);
+  }
+
+  if (groupInviteForm) {
+    groupInviteForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      let isValid = true;
+
+      let targetGroupId = groupModalTargetId;
+      let targetGroupName = groupModalTargetName;
+
+      if (groupModalMode === 'create') {
+        const rawGroupName = groupNameInput ? groupNameInput.value.trim() : '';
+        if (!rawGroupName) {
+          isValid = false;
+          if (groupNameInput) groupNameInput.classList.add('is-invalid');
+          if (groupNameField) groupNameField.classList.add('is-invalid');
+          if (groupNameInput) groupNameInput.focus();
+        } else {
+          targetGroupName = rawGroupName;
+        }
+      }
+
+      const checkedBoxes = groupFriendPickerList
+        ? Array.from(groupFriendPickerList.querySelectorAll('input[name="inviteFriend"]:checked:not(:disabled)'))
+        : [];
+
+      if (checkedBoxes.length === 0) {
+        isValid = false;
+        if (groupFriendPickerError) {
+          groupFriendPickerError.textContent =
+            groupModalMode === 'invite' ? '請至少勾選一位尚未加入群組的好友' : '請至少勾選一位要邀請的好友';
+        }
+        if (groupFriendPickerField) groupFriendPickerField.classList.add('is-invalid');
+      }
+
+      if (!isValid) return;
+
+      const selectedFriends = checkedBoxes.map((cb) => ({
+        id: cb.value,
+        name: cb.dataset.friendName || cb.value,
+        handle: cb.dataset.friendHandle || '',
+        avatarClass: cb.dataset.friendAvatarClass || ''
+      }));
+
+      if (groupModalMode === 'create' && groupList) {
+        targetGroupId = `g-custom-${createdGroupSeq}`;
+        GROUP_MEMBERS[targetGroupId] = [{ id: 'u-a', name: 'A', avatarClass: '' }];
+        MOCK_SCHEDULES[targetGroupId] = createDynamicGroupSchedule(targetGroupId, createdGroupSeq + 2);
+        createdGroupSeq += 1;
+
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sidebar-item';
+        btn.dataset.viewType = 'group';
+        btn.dataset.targetId = targetGroupId;
+
+        const avatar = document.createElement('span');
+        avatar.className = 'avatar avatar--group';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = targetGroupName.charAt(0).toUpperCase();
+
+        const info = document.createElement('span');
+        info.className = 'sidebar-item__info';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'sidebar-item__name';
+        nameSpan.textContent = targetGroupName;
+
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'sidebar-item__meta';
+        metaSpan.textContent = '1 位成員 · 共同空檔';
+
+        info.append(nameSpan, metaSpan);
+        btn.append(avatar, info);
+        li.appendChild(btn);
+        groupList.appendChild(li);
+
+        activateSidebarItem(btn);
+      }
+
+      // TODO [組員 2 / 組員 3 / 組員 5]：呼叫後端 API 送出群組邀請通知
+      appendGroupInviteNotifications(targetGroupId, targetGroupName, selectedFriends);
+      toggleGroupInviteModal(false);
+    });
+  }
+
   /* ------------------------------------------------------------------------
      6. 預約彈窗、多選時段帶入與表單驗證、通知抽屜開關鉤子
      [組員對接點 - 組員 2：預約 / 通知功能]
@@ -949,6 +1516,8 @@
     if (event.key !== 'Escape') return;
     if (sidebarContextMenu && sidebarContextMenu.classList.contains('is-open')) {
       closeContextMenu();
+    } else if (groupInviteModal && groupInviteModal.classList.contains('is-open')) {
+      toggleGroupInviteModal(false);
     } else if (renameTargetModal && renameTargetModal.classList.contains('is-open')) {
       toggleRenameModal(false);
     } else if (addFriendModal && addFriendModal.classList.contains('is-open')) {
@@ -1029,11 +1598,56 @@
         btn.disabled = true;
       });
 
+      // 若為群組入群邀請，點擊「同意加入」後將該好友正式加入對應群組並同步更新介面
+      if (card.dataset.requestType === 'group-invite') {
+        const groupId = card.dataset.groupId;
+        const memberId = card.dataset.memberId;
+        const memberName = card.dataset.memberName || memberId;
+        const memberAvatarClass = card.dataset.memberAvatarClass || '';
+        const sentRequestId = card.dataset.sentRequestId;
+
+        if (action === 'accept' && groupId && memberId) {
+          if (!GROUP_MEMBERS[groupId]) {
+            GROUP_MEMBERS[groupId] = [{ id: 'u-a', name: 'A', avatarClass: '' }];
+          }
+          const exists = GROUP_MEMBERS[groupId].some((m) => m.id === memberId);
+          if (!exists) {
+            GROUP_MEMBERS[groupId].push({
+              id: memberId,
+              name: memberName,
+              avatarClass: memberAvatarClass
+            });
+          }
+          syncGroupSidebarMeta(groupId);
+          if (currentTargetId === groupId) {
+            renderGroupMembersBar(groupId);
+            renderCalendar(currentTargetId, currentWeekOffset);
+          }
+        }
+
+        // 同步更新「發出的預約 / 通知」對應卡片的狀態標籤
+        if (sentRequestId) {
+          const sentCard = document.querySelector(`#tabPanelSent .request-card[data-request-id="${sentRequestId}"]`);
+          const sentBadge = sentCard ? sentCard.querySelector('.request-card__badge') : null;
+          if (sentBadge) {
+            sentBadge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
+            if (action === 'accept') {
+              sentBadge.classList.add('badge-accepted');
+              sentBadge.textContent = '已接受';
+            } else if (action === 'reject') {
+              sentBadge.classList.add('badge-rejected');
+              sentBadge.textContent = '已拒絕';
+            }
+          }
+        }
+      }
+
       // TODO [組員 2 / 組員 5]：依 card.dataset.requestId 與 action 呼叫後端 API 更新審核狀態
       updatePendingBadges();
     });
   }
 
-  // 初次載入：渲染預設選中對象（專題五人組）與本週 7 天行事曆
+  // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
+  renderGroupMembersBar(currentTargetId);
   renderCalendar(currentTargetId, currentWeekOffset);
 })();

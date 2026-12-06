@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="light">
+<html lang="zh-Hant" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -188,14 +188,21 @@
 
             <!-- 群組成員頭像列（切換個人模式時由 JS 隱藏） -->
             <div class="header-members" id="groupMembersBar" aria-label="群組成員">
-              <div class="header-members__stack">
+              <div class="header-members__stack" id="groupMembersStack">
                 <span class="avatar header-members__avatar" title="A">A</span>
                 <span class="avatar avatar--teal header-members__avatar" title="B">B</span>
                 <span class="avatar avatar--amber header-members__avatar" title="C">C</span>
                 <span class="avatar avatar--rose header-members__avatar" title="D">D</span>
                 <span class="avatar avatar--self header-members__avatar" title="E">E</span>
               </div>
-              <span class="header-members__count">5 人</span>
+              <span class="header-members__count" id="groupMembersCount">5 人</span>
+              <button
+                type="button"
+                id="inviteToGroupBtn"
+                class="btn btn-secondary header-members__invite-btn"
+                title="邀請好友加入此群組"
+                aria-label="邀請好友加入此群組"
+              >＋ 邀請好友</button>
             </div>
           </div>
 
@@ -204,7 +211,7 @@
               type="button"
               id="themeToggleBtn"
               class="theme-toggle"
-              aria-pressed="false"
+              aria-pressed="true"
               aria-label="切換亮色或暗色主題"
             >
               <span class="theme-toggle__icon theme-toggle__icon--light" aria-hidden="true">☀ 亮色</span>
@@ -231,10 +238,12 @@
         <main class="app-main" aria-label="每週可預約時段行事曆">
           <section class="calendar-toolbar" aria-label="日期切換與狀態圖例">
             <div class="calendar-toolbar__nav">
-              <button type="button" class="btn btn-secondary btn-icon" id="prevWeekBtn" aria-label="上一週">‹</button>
+              <div class="calendar-toolbar__stepper">
+                <button type="button" class="btn btn-secondary btn-icon" id="prevWeekBtn" aria-label="上一週">‹</button>
+                <h2 class="calendar-toolbar__range" id="calendarRangeLabel">2026 年 11 月 30 日 – 12 月 6 日 （本週）</h2>
+                <button type="button" class="btn btn-secondary btn-icon" id="nextWeekBtn" aria-label="下一週">›</button>
+              </div>
               <button type="button" class="btn btn-secondary" id="todayBtn">本週</button>
-              <button type="button" class="btn btn-secondary btn-icon" id="nextWeekBtn" aria-label="下一週">›</button>
-              <h2 class="calendar-toolbar__range" id="calendarRangeLabel">2026 年 11 月 30 日 – 12 月 6 日</h2>
             </div>
 
             <ul class="calendar-legend" aria-label="時段狀態說明">
@@ -600,8 +609,67 @@
 
   <!-- 左側個人／群組右鍵選單 -->
   <div id="sidebarContextMenu" class="context-menu" role="menu" aria-hidden="true">
+    <button type="button" class="context-menu__item" role="menuitem" id="ctxInviteGroupBtn" hidden>＋ 邀請好友加入</button>
     <button type="button" class="context-menu__item" role="menuitem" id="ctxRenameBtn">✎ 編輯名稱</button>
     <button type="button" class="context-menu__item context-menu__item--danger" role="menuitem" id="ctxDeleteBtn">✕ 刪除聯絡人</button>
+  </div>
+
+  <!-- 建立群組／邀請好友加入群組彈窗 -->
+  <div
+    id="groupInviteModal"
+    class="booking-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="groupInviteModalTitle"
+    aria-hidden="true"
+  >
+    <div class="booking-modal__backdrop" data-group-modal-close></div>
+    <div class="booking-modal__dialog">
+      <div class="booking-modal__header">
+        <h2 class="booking-modal__title" id="groupInviteModalTitle">邀請好友加入群組</h2>
+        <button type="button" id="closeGroupInviteBtn" class="btn btn-secondary btn-icon" aria-label="關閉群組邀請視窗">✕</button>
+      </div>
+      <form id="groupInviteForm" class="booking-form" novalidate>
+        <div class="booking-form__body">
+          <div class="form-field" id="groupNameField" data-field="groupName">
+            <label class="form-field__label" for="groupNameInput">
+              群組名稱 <span class="form-field__required" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="groupNameInput"
+              name="groupName"
+              class="form-control"
+              placeholder="例如：期末簡報小組"
+            >
+            <span class="form-field__error">請輸入群組名稱</span>
+          </div>
+
+          <div class="form-field" id="groupTargetSummaryField" hidden>
+            <span class="form-field__label">目標群組</span>
+            <div class="booking-summary">
+              <span class="booking-summary__target" id="groupInviteTargetName">專題五人組</span>
+            </div>
+          </div>
+
+          <div class="form-field" id="groupFriendPickerField" data-field="friends">
+            <label class="form-field__label">
+              選擇要邀請的好友 <span class="form-field__required" aria-hidden="true">*</span>
+            </label>
+            <p class="form-field__hint">送出後對方將收到入群通知，點擊同意即會加入此群組。</p>
+            <div class="friend-picker" id="groupFriendPickerList" role="group" aria-label="可邀請好友清單">
+              <!-- 由 ui-interactions.js 依目前好友清單動態渲染 -->
+            </div>
+            <span class="form-field__error" id="groupFriendPickerError">請至少選擇一位好友</span>
+          </div>
+        </div>
+
+        <div class="booking-modal__footer">
+          <button type="button" id="cancelGroupInviteBtn" class="btn btn-secondary">取消</button>
+          <button type="submit" id="submitGroupInviteBtn" class="btn btn-primary">發送入群邀請</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- 編輯個人／群組名稱彈窗 -->
