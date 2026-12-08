@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend.accounts import ACCOUNT_MODULE, account_module
 from backend.app import create_app
@@ -70,6 +70,21 @@ class BackendTests(unittest.TestCase):
             connection.commit()
             return result
 
+    # 【蔡勁宏｜驗收新增】B 系列：比對暫存 DB 的業務表，確認失敗不改資料；不存取正式 DB 或真實憑證。
+    def data_snapshot(self):
+        tables = ('users', 'friends', 'teams', 'members', 'invites',
+                  'calendar_events', 'bookings', 'booking_slots', 'booking_responses')
+        with closing(sqlite3.connect(self.database)) as connection:
+            return {table: connection.execute(f'SELECT * FROM {table} ORDER BY rowid').fetchall()
+                    for table in tables}
+
+    # 【蔡勁宏｜驗收新增】B06/B07：檢查 HTTP 公開欄位與實際行程欄位對應，連同建立／更新時間一起比對。
+    def assert_event_stored(self, event):
+        self.assertEqual(self.sql('''SELECT id,owner,title,start_at,end_at,created_at,updated_at
+            FROM calendar_events WHERE id=?''', (event['id'],)),
+            [(int(event['id']), event['ownerId'], event['title'], event['startAt'],
+              event['endAt'], event['createdAt'], event['updatedAt'])])
+
     def friend(self, client, target_client, target_id):
         invitation = self.call(client, 'POST', '/api/invitations', {'targetId': target_id}, 201)
         self.call(target_client, 'PATCH', '/api/invitations/' + invitation['id'], {'action': 'accept'})
@@ -89,6 +104,174 @@ class BackendTests(unittest.TestCase):
 
     def event(self, start='2026-12-09T14:00:00+08:00', end='2026-12-09T15:00:00+08:00'):
         return {'title': '私人行程', 'startAt': start, 'endAt': end}
+
+    # 【蔡勁宏｜驗收新增】B01/B02、U01：同一 JSON 註冊帳號逐一對照 me、公開查詢及 DB，直接驗證雜湊而非只看登入成功。
+    def test_b_registration_contract_and_password_storage(self):
+        client = self.app.test_client()
+        self.call(client, 'GET', '/api/session')
+        registered = self.call(client, 'POST', '/api/auth/register',
+            {'name': '資料核對', 'email': ' CONTRACT@EXAMPLE.TEST ', 'password': 'testing123'}, 201)
+        self.assertRegex(registered['id'], r'^SJ-[0-9A-F]{8}$')
+        self.assertEqual(set(registered), {'id', 'name', 'handle', 'avatarClass', 'email'})
+        self.assertEqual(self.call(client, 'GET', '/api/users/me'), registered)
+        expected_public = {key: value for key, value in registered.items() if key != 'email'}
+        self.assertEqual(self.call(self.b, 'GET', '/api/users/' + registered['id']), expected_public)
+        session_info = self.call(client, 'GET', '/api/session')
+        self.assertTrue(session_info['authenticated'])
+        self.assertEqual(session_info['user'], registered)
+        stored = self.sql('SELECT id,name,email,password,account_subject FROM users WHERE email=?',
+                          ('contract@example.test',))
+        self.assertEqual(len(stored), 1)
+        user_id, name, email, password_hash, subject = stored[0]
+        self.assertEqual((user_id, name, email), (registered['id'], registered['name'], registered['email']))
+        self.assertIsNone(subject)
+        self.assertNotEqual(password_hash, 'testing123')
+        self.assertTrue(check_password_hash(password_hash, 'testing123'))
+        self.assertFalse(check_password_hash(password_hash, 'wrong-password'))
+        self.assertNotIn(password_hash, str(registered) + str(expected_public) + str(session_info))
+        # 欄位為空時也不能忽略序列化洩漏：放入假 subject 後仍只能取公開白名單。
+        self.sql('UPDATE users SET account_subject=? WHERE id=?', ('reserved-test-subject', user_id))
+        self.assertEqual(self.call(client, 'GET', '/api/users/me'), registered)
+        self.assertEqual(self.call(self.b, 'GET', '/api/users/' + user_id), expected_public)
+
+    # 【蔡勁宏｜驗收新增】B02/B08、U02/U04：各次拒絕後比對全部業務表，避免只驗 HTTP 錯誤卻漏掉帳號／雜湊被改寫。
+    def test_b_registration_and_auth_rejections_preserve_data(self):
+        before = self.data_snapshot()
+        attempts = [({'email': 'a@example.test'}, 409), ({'email': 'bad'}, 400),
+                    ({'password': 'short'}, 400), ({'password': []}, 400), ({'name': ''}, 400)]
+        for update, status in attempts:
+            with self.subTest(update=update):
+                value = {'name': '不可覆寫', 'email': 'new@example.test', 'password': 'testing123'}
+                value.update(update)
+                self.call(self.a, 'POST', '/api/auth/register', value, status)
+                self.assertEqual(self.data_snapshot(), before)
+        anonymous = self.app.test_client()
+        self.call(anonymous, 'GET', '/api/session')
+        self.call(anonymous, 'POST', '/api/auth/login',
+                  {'email': 'a@example.test', 'password': 'wrong'}, 401)
+        self.call(anonymous, 'GET', '/api/users/me', status=401)
+        self.call(self.a, 'GET', '/api/users/not-found', status=404)
+        self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜驗收新增】B03、U05：合法更名只改自己；他人 ID／subject／密碼各自測試，拒絕時連同 name 都不能部分保存。
+    def test_b_profile_forbidden_fields_preserve_all_users(self):
+        before = self.data_snapshot()
+        renamed = self.call(self.a, 'PATCH', '/api/users/me', {'name': '本人新姓名'})
+        self.assertEqual(renamed['name'], '本人新姓名')
+        after = self.data_snapshot()
+        expected_users = [tuple('本人新姓名' if index == 1 and row[0] == self.ids[0] else item
+                                for index, item in enumerate(row)) for row in before['users']]
+        self.assertEqual(after, {**before, 'users': expected_users})
+        for forbidden in ({'id': self.ids[1]}, {'account_subject': 'forged'}, {'password': 'changed123'}):
+            with self.subTest(field=next(iter(forbidden))):
+                self.call(self.a, 'PATCH', '/api/users/me', {'name': '不應保存', **forbidden}, 400)
+                self.assertEqual(self.data_snapshot(), after)
+        self.assertEqual(self.call(self.a, 'GET', '/api/users/me'), renamed)
+
+    # 【蔡勁宏｜驗收新增】B04、U06：使用正常登入／登出流程取得 token，明確測舊 token 不能寫入；不模擬伺服器撤銷複製 cookie。
+    def test_b_login_logout_csrf_lifecycle(self):
+        client = self.app.test_client()
+        anonymous = self.call(client, 'GET', '/api/session')
+        self.assertFalse(anonymous['authenticated'])
+        self.call(client, 'POST', '/api/auth/login', {'email': 'a@example.test', 'password': 'testing123'})
+        first = self.call(client, 'GET', '/api/session')
+        self.assertTrue(first['authenticated'])
+        self.assertNotEqual(first['csrfToken'], anonymous['csrfToken'])
+        before = self.data_snapshot()
+        response = client.post('/api/events', json=self.event(), headers={'X-CSRF-Token': anonymous['csrfToken']})
+        self.assertEqual((response.status_code, response.json['error']['code']), (403, 'CSRF_INVALID'))
+        self.assertEqual(self.data_snapshot(), before)
+        self.call(client, 'POST', '/api/auth/logout', {})
+        self.call(client, 'GET', '/api/users/me', status=401)
+        logged_out = self.call(client, 'GET', '/api/session')
+        self.assertFalse(logged_out['authenticated'])
+        self.assertIsNone(logged_out['user'])
+        self.assertNotEqual(logged_out['csrfToken'], first['csrfToken'])
+        response = client.post('/api/events', json=self.event(), headers={'X-CSRF-Token': first['csrfToken']})
+        self.assertEqual((response.status_code, response.json['error']['code']), (401, 'UNAUTHENTICATED'))
+        self.assertEqual(self.data_snapshot(), before)
+        self.call(client, 'POST', '/api/auth/login', {'email': 'a@example.test', 'password': 'testing123'})
+        second = self.call(client, 'GET', '/api/session')
+        self.assertEqual(second['user']['id'], first['user']['id'])
+        self.assertEqual(len({anonymous['csrfToken'], first['csrfToken'], logged_out['csrfToken'], second['csrfToken']}), 4)
+        for token in (first['csrfToken'], logged_out['csrfToken']):
+            response = client.post('/api/events', json=self.event(), headers={'X-CSRF-Token': token})
+            self.assertEqual((response.status_code, response.json['error']['code']), (403, 'CSRF_INVALID'))
+            self.assertEqual(self.data_snapshot(), before)
+        created = self.call(client, 'POST', '/api/events', self.event(), 201)
+        self.assertEqual(created['ownerId'], self.ids[0])
+        self.assert_event_stored(created)
+
+    # 【蔡勁宏｜驗收新增】B05、U06：使用同一暫存 DB／key 重建應用並正常登入，不注入 uid 來冒充持久化。
+    def test_b_renamed_identity_survives_app_recreation(self):
+        self.call(self.a, 'PATCH', '/api/users/me', {'name': '重新登入仍在'})
+        before = self.data_snapshot()
+        restarted = create_app(self.config).test_client()
+        anonymous = self.call(restarted, 'GET', '/api/session')
+        self.assertFalse(anonymous['authenticated'])
+        logged = self.call(restarted, 'POST', '/api/auth/login', {'email': 'a@example.test', 'password': 'testing123'})
+        self.assertEqual((logged['id'], logged['name']), (self.ids[0], '重新登入仍在'))
+        self.assertEqual(self.call(restarted, 'GET', '/api/users/me'), logged)
+        current = self.call(restarted, 'GET', '/api/session')
+        self.assertNotEqual(current['csrfToken'], anonymous['csrfToken'])
+        self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜驗收新增】B06/B07、E01/E03/E04：新增、改名稱與日期時間、查詢、刪除皆比對 DB，包含 UTC 起訖及舊範圍移除。
+    def test_b_event_time_crud_matches_database(self):
+        created = self.call(self.a, 'POST', '/api/events', self.event(), 201)
+        self.assertEqual((created['ownerId'], created['startAt'], created['endAt']),
+                         (self.ids[0], '2026-12-09T06:00:00.000Z', '2026-12-09T07:00:00.000Z'))
+        self.assert_event_stored(created)
+        path = '/api/events/' + created['id']
+        query = '/api/events?from=2026-12-09T00:00:00%2B08:00&to=2026-12-10T00:00:00%2B08:00'
+        self.assertEqual(self.call(self.a, 'GET', path), created)
+        self.assertEqual(self.call(self.a, 'GET', query), [created])
+        updated = self.call(self.a, 'PATCH', path, {'title': '隔日的新時間',
+            'startAt': '2026-12-10T16:30:00+08:00', 'endAt': '2026-12-10T17:30:00+08:00'})
+        self.assertEqual((updated['id'], updated['ownerId'], updated['title'], updated['startAt'], updated['endAt']),
+                         (created['id'], self.ids[0], '隔日的新時間', '2026-12-10T08:30:00.000Z', '2026-12-10T09:30:00.000Z'))
+        self.assertEqual(updated['createdAt'], created['createdAt'])
+        self.assert_event_stored(updated)
+        self.assertEqual(self.call(self.a, 'GET', path), updated)
+        self.assertEqual(self.call(self.a, 'GET', query), [])
+        new_query = '/api/events?from=2026-12-10T00:00:00%2B08:00&to=2026-12-11T00:00:00%2B08:00'
+        self.assertEqual(self.call(self.a, 'GET', new_query), [updated])
+        before = self.data_snapshot()
+        self.call(self.a, 'PATCH', path, {'endAt': '2026-12-10T16:00:00+08:00'}, 400)
+        self.assertEqual(self.data_snapshot(), before)
+        self.assertEqual(self.call(self.a, 'DELETE', path), {'id': created['id'], 'deleted': True})
+        self.call(self.a, 'GET', path, status=404)
+        self.assertEqual(self.call(self.a, 'GET', new_query), [])
+        self.assertEqual(self.sql('SELECT * FROM calendar_events WHERE id=?', (created['id'],)), [])
+
+    # 【蔡勁宏｜驗收新增】B08、E05/E06：越權或與 accepted 衝突時全表快照不變，連合法行程的時間戳亦不可受影響。
+    def test_b_event_unauthorized_and_conflict_rejections_are_atomic(self):
+        self.friend(self.a, self.b, self.ids[1])
+        booking = self.call(self.a, 'POST', '/api/bookings', self.booking(), 201)
+        self.call(self.b, 'PATCH', '/api/bookings/' + booking['id'], {'action': 'accept'})
+        # 已成立預約 14:00～14:30；相鄰行程 14:30 起允許，再加一筆重疊行程。
+        event = self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T14:30:00+08:00', '2026-12-09T15:30:00+08:00'), 201)
+        self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T15:00:00+08:00', '2026-12-09T16:00:00+08:00'), 201)
+        before = self.data_snapshot()
+        path = '/api/events/' + event['id']
+        for method, value in [('GET', None), ('PATCH', {'title': '越權'}), ('DELETE', None)]:
+            with self.subTest(method=method):
+                self.call(self.b, method, path, value, 403)
+                self.assertEqual(self.data_snapshot(), before)
+        query = '/api/events?from=2026-12-09T00:00:00%2B08:00&to=2026-12-10T00:00:00%2B08:00'
+        self.assertEqual(self.call(self.b, 'GET', query), [])
+        self.call(self.a, 'POST', '/api/events', self.event(), 409)
+        self.assertEqual(self.data_snapshot(), before)
+        self.call(self.a, 'PATCH', path, {'startAt': '2026-12-09T14:00:00+08:00'}, 409)
+        self.assertEqual(self.data_snapshot(), before)
+        restarted = create_app(self.config).test_client()
+        self.call(restarted, 'GET', '/api/session')
+        self.call(restarted, 'POST', '/api/auth/login', {'email': 'a@example.test', 'password': 'testing123'})
+        self.assertEqual(self.call(restarted, 'GET', path), event)
+        availability = self.call(restarted, 'GET', '/api/availability?targetType=user&targetId=' + self.ids[0] + '&from=2026-12-09&to=2026-12-10')
+        self.assertEqual(availability['members'][0]['busy'],
+                         [{'startAt': '2026-12-09T06:00:00.000Z', 'endAt': '2026-12-09T08:00:00.000Z'}])
+        self.assertEqual(self.data_snapshot(), before)
 
     # 【蔡勁宏｜驗收新增】U01/U04/U05/U06：驗證本機註冊登入、JSON／HTML 共用 Session、登出與公開欄位。
     def test_auth_register_login_logout_and_html_session(self):
@@ -175,6 +358,8 @@ class BackendTests(unittest.TestCase):
 
     # 【蔡勁宏｜驗收新增】E02/E03：檢查先後時間、半小時、時區、非法日期、午夜及外鍵。
     def test_event_validation_and_midnight(self):
+        # 【蔡勁宏｜驗收新增】B08：每個拒絕都要核對 DB 無副作用，而非只檢查 400。
+        before = self.data_snapshot()
         for start, end in [
             ('2026-12-09T14:00:00+08:00', '2026-12-09T13:00:00+08:00'),
             ('2026-12-09T14:00:00+08:00', '2026-12-09T14:00:00+08:00'),
@@ -185,17 +370,28 @@ class BackendTests(unittest.TestCase):
             ('2026-02-30T14:00:00+08:00', '2026-02-30T15:00:00+08:00')]:
             with self.subTest(start=start, end=end):
                 self.call(self.a, 'POST', '/api/events', self.event(start, end), 400)
+                self.assertEqual(self.data_snapshot(), before)
         bad = self.event()
         bad['ownerId'] = self.ids[1]
         self.call(self.a, 'POST', '/api/events', bad, 400)
+        self.assertEqual(self.data_snapshot(), before)
         event = self.call(self.a, 'POST', '/api/events', self.event(), 201)
+        before = self.data_snapshot()
         self.call(self.a, 'PATCH', '/api/events/' + event['id'], {'endAt': '2026-12-09T12:00:00+08:00'}, 400)
+        self.assertEqual(self.data_snapshot(), before)
+        self.call(self.a, 'PATCH', '/api/events/' + event['id'], {'ownerId': self.ids[1]}, 400)
+        self.assertEqual(self.data_snapshot(), before)
         self.call(self.a, 'PATCH', '/api/events/' + event['id'], {}, 400)
+        self.assertEqual(self.data_snapshot(), before)
         self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T23:30:00+08:00', '2026-12-10T00:00:00+08:00'), 201)
+        before = self.data_snapshot()
         self.call(self.a, 'GET', '/api/events?from=2026-12-10T00:00:00Z&to=2026-12-09T00:00:00Z', status=400)
+        self.assertEqual(self.data_snapshot(), before)
         self.call(self.a, 'POST', '/api/events', self.event('9999-12-31T14:00:00+08:00', '9999-12-31T15:00:00+08:00'), 400)
+        self.assertEqual(self.data_snapshot(), before)
         with self.assertRaises(sqlite3.IntegrityError):
             self.sql("INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES('missing','x','a','b','a','a')")
+        self.assertEqual(self.data_snapshot(), before)
 
     # 【蔡勁宏｜驗收新增】G01/G03/G04/G05/G06：驗證原關係表的 JSON 操作、owner 權限及回覆重送。
     def test_friend_and_group_permissions_and_replays(self):
