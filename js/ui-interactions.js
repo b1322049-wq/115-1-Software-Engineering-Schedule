@@ -116,14 +116,13 @@
     return h * 60 + m;
   }
 
-  // 各對象獨立排程資料（群組部分不行時回傳 unavailable 成員陣列，直接顯示頭像）
+  // 各對象獨立排程資料（群組非共同預約之時段，由 getEffectiveSlotInfo 即時彙算各成員實際時間表）
   const MOCK_SCHEDULES = {
     'g-se-team': {
       mode: 'group',
       defaultSelected: ['2026-12-02|14:00', '2026-12-02|14:30'],
       getSlot(dayIdx, timeStr, weekOffset) {
         const mins = toMinutes(timeStr);
-        const shift = Math.abs(weekOffset);
         if (weekOffset === 0 && dayIdx === 0 && mins >= 600 && mins < 720) {
           return { state: 'booked', label: '專題進度開會', sub: '共同預約 · 5人' };
         }
@@ -133,18 +132,7 @@
         if (weekOffset === 1 && dayIdx === 2 && mins >= 840 && mins < 960) {
           return { state: 'booked', label: '下週整合驗收', sub: '共同預約 · 5人' };
         }
-        if (mins >= 720 && mins < 780 && dayIdx < 5) return { state: 'busy', label: '忙碌時段' };
-        if (mins < 540 || mins >= 1320) return { state: 'busy', label: '忙碌時段' };
-
-        const pattern = (dayIdx * 3 + Math.floor(mins / 60) + shift * 2) % 7;
-        if (pattern === 0) return { state: 'partial', unavailable: [MEMBERS.B, MEMBERS.D] };
-        if (pattern === 2) return { state: 'partial', unavailable: [MEMBERS.C] };
-        if (pattern === 4) return { state: 'partial', unavailable: [MEMBERS.E] };
-        if (pattern === 5 && mins < 720) return { state: 'partial', unavailable: [MEMBERS.B, MEMBERS.C, MEMBERS.E] };
-        if ((dayIdx === 0 && mins >= 540 && mins < 600) || (dayIdx === 4 && mins >= 900 && mins < 960)) {
-          return { state: 'busy', label: '忙碌時段' };
-        }
-        return { state: 'available', label: '全員可約' };
+        return null;
       }
     },
 
@@ -153,26 +141,18 @@
       defaultSelected: [],
       getSlot(dayIdx, timeStr, weekOffset) {
         const mins = toMinutes(timeStr);
-        const shift = Math.abs(weekOffset);
         if (dayIdx === 2 && mins >= 1140 && mins < 1260) {
           return { state: 'booked', label: '演算法刷題', sub: '共同預約 · 3人' };
         }
         if (dayIdx === 5 && mins >= 600 && mins < 720 && weekOffset % 2 === 0) {
           return { state: 'booked', label: '週六讀書會', sub: '共同預約 · 3人' };
         }
-        if (dayIdx < 5 && mins < 1080) {
-          const p = (dayIdx + Math.floor(mins / 60) + shift) % 3;
-          if (p === 0) return { state: 'partial', unavailable: [MEMBERS.C] };
-          if (p === 1) return { state: 'partial', unavailable: [MEMBERS.B] };
-          return { state: 'busy', label: '忙碌時段' };
-        }
-        if (mins >= 1380) return { state: 'busy', label: '忙碌時段' };
-        return { state: 'available', label: '全員可約' };
+        return null;
       }
     },
 
-    self: {
-      mode: 'self',
+    'u-a': {
+      mode: 'person',
       defaultSelected: [],
       getSlot(dayIdx, timeStr, weekOffset) {
         const mins = toMinutes(timeStr);
@@ -188,6 +168,15 @@
           return { state: 'busy', label: '必修課程' };
         }
         return { state: 'available', label: '目前有空' };
+      }
+    },
+
+    self: {
+      mode: 'self',
+      defaultSelected: [],
+      getSlot(dayIdx, timeStr, weekOffset) {
+        const baseSchedule = MOCK_SCHEDULES[currentUserId] || MOCK_SCHEDULES['u-a'];
+        return baseSchedule.getSlot(dayIdx, timeStr, weekOffset);
       }
     },
 
@@ -238,6 +227,19 @@
         if (dayIdx === 5 && mins >= 840 && mins < 1080) return { state: 'available', label: '可預約' };
         return { state: 'busy', label: '忙碌時段' };
       }
+    },
+
+    'u-e': {
+      mode: 'person',
+      defaultSelected: [],
+      getSlot(dayIdx, timeStr, weekOffset) {
+        const mins = toMinutes(timeStr);
+        if (mins < 540 || mins >= 1350) return { state: 'busy', label: '忙碌時段' };
+        if (dayIdx < 5 && mins >= 720 && mins < 780) return { state: 'busy', label: '忙碌時段' };
+        if ((dayIdx === 0 || dayIdx === 3) && mins >= 900 && mins < 1080) return { state: 'busy', label: '忙碌時段' };
+        if (weekOffset % 2 === 1 && dayIdx === 4 && mins >= 600 && mins < 720) return { state: 'busy', label: '忙碌時段' };
+        return { state: 'available', label: '可預約' };
+      }
     }
   };
 
@@ -255,15 +257,102 @@
     };
   }
 
+  // 【蔡勁宏｜衝突整合】正式身分取 Session；Demo 身分保留主分支切換功能。
+  let currentUserId = live ? live.user.id : 'u-a';
   // 【蔡勁宏｜後端整合】正式模式預設本人，避免顯示不存在的示範群組。
   let currentTargetId = live ? 'self' : 'g-se-team';
   let currentWeekOffset = 0;
   let isFilterAllAvailable = false;
+  let isDevMode = false;
   // 以 "YYYY-MM-DD|HH:MM" 保存選取狀態，支援跨週（本週／下週／下下週）保留多選
-  // 【蔡勁宏｜後端整合】正式載入不預選示範時段，保留原 Set 的跨週多選能力。
+  // 【蔡勁宏｜衝突整合】正式模式不預選 Demo 時段，變更暫存獨立於示範資料。
   const selectedSlotKeys = new Set(live ? [] : ['2026-12-02|14:00', '2026-12-02|14:30']);
-  // 「我的時間表」手動拖曳覆寫的忙碌／空閒狀態："YYYY-MM-DD|HH:MM" -> 'busy' | 'available'
-  const selfSlotOverrides = new Map();
+  const pendingSelfEdits = new Map();
+  // 依使用者 ID 分開保存手動覆寫與個人詳細事項：userId -> Map<"YYYY-MM-DD|HH:MM", overrideObj>
+  const LEGACY_SELF_STORAGE_KEY = 'shijian.selfSchedule.v1';
+  const USER_SCHEDULE_STORAGE_KEY = 'shijian.userSchedules.v1';
+  const userSlotOverrides = new Map();
+
+  function getUserOverridesMap(userId) {
+    const uid = userId || currentUserId;
+    if (!userSlotOverrides.has(uid)) {
+      userSlotOverrides.set(uid, new Map());
+    }
+    return userSlotOverrides.get(uid);
+  }
+
+  function normalizeOverrideEntry(val) {
+    if (typeof val === 'string') {
+      return { state: val, label: val === 'busy' ? '個人忙碌' : '目前有空', note: '', custom: false };
+    }
+    if (val && (val.state === 'busy' || val.state === 'available')) {
+      return {
+        state: val.state,
+        label: val.label || (val.state === 'busy' ? '個人忙碌' : '目前有空'),
+        note: val.note || '',
+        custom: Boolean(val.custom)
+      };
+    }
+    return null;
+  }
+
+  function loadSelfSlotOverrides() {
+    // 【蔡勁宏｜衝突整合】正式資料只讀後端，不載入同瀏覽器的 Demo 時間表。
+    if (live) return;
+    try {
+      const raw = window.localStorage.getItem(USER_SCHEDULE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          Object.entries(parsed).forEach(([uid, entries]) => {
+            if (!entries || typeof entries !== 'object') return;
+            const map = getUserOverridesMap(uid);
+            Object.entries(entries).forEach(([key, val]) => {
+              const norm = normalizeOverrideEntry(val);
+              if (norm) map.set(key, norm);
+            });
+          });
+          return;
+        }
+      }
+      // 向下相容舊版 shijian.selfSchedule.v1（自動遷移至 u-a）
+      const legacy = window.localStorage.getItem(LEGACY_SELF_STORAGE_KEY);
+      if (!legacy) return;
+      const parsedLegacy = JSON.parse(legacy);
+      if (!parsedLegacy || typeof parsedLegacy !== 'object') return;
+      const mapA = getUserOverridesMap('u-a');
+      Object.entries(parsedLegacy).forEach(([key, val]) => {
+        const norm = normalizeOverrideEntry(val);
+        if (norm) mapA.set(key, norm);
+      });
+    } catch (err) {
+      /* 無痕模式或格式異常時忽略 */
+    }
+  }
+
+  function saveSelfSlotOverrides() {
+    // 【蔡勁宏｜衝突整合】正式拖曳另以 pendingSelfEdits 送 DB，不保存成 Demo localStorage。
+    if (live) return;
+    try {
+      const payload = {};
+      userSlotOverrides.forEach((map, uid) => {
+        const entries = {};
+        map.forEach((val, key) => {
+          entries[key] = val;
+        });
+        payload[uid] = entries;
+      });
+      window.localStorage.setItem(USER_SCHEDULE_STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      /* 忽略儲存空間限制 */
+    }
+  }
+
+  function isSelfOverrideBusy(override) {
+    return Boolean(override && (override === 'busy' || override.state === 'busy'));
+  }
+
+  loadSelfSlotOverrides();
   // 每個時間格 DOM 對應的詳細說明資料（供懸浮氣泡使用）
   const slotMetaMap = new WeakMap();
   // [組員 2] 已接受（accepted）預約的時段索引："YYYY-MM-DD|HH:MM" -> [{ label, parties, otherName }]
@@ -568,52 +657,100 @@
     });
   }
 
-  // 【蔡勁宏｜後端整合】live 先呈現已成立預約，再讀授權忙碌資料，不混入下面的原 mock 排程。
-  function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
-    if (live) {
-      const booking = getAcceptedBookingSlot(targetId, `${dateIso}|${timeStr}`);
-      if (booking) return booking;
-      return live.slotInfo(targetId, dateIso, timeStr, weekOffset);
-    }
-    const schedule = MOCK_SCHEDULES[targetId] || MOCK_SCHEDULES['u-b'];
-    const base = schedule.getSlot(dayIdx, timeStr, weekOffset);
+  function getMemberEffectiveSlot(memberId, dayIdx, timeStr, weekOffset, dateIso, viewAsSelf) {
+    const schedule = MOCK_SCHEDULES[memberId] || MOCK_SCHEDULES['u-b'];
+    const base = schedule.getSlot(dayIdx, timeStr, weekOffset) || { state: 'available', label: '可預約' };
     const key = `${dateIso}|${timeStr}`;
-    const selfOverride = selfSlotOverrides.get(key);
 
     // [組員 2] 已被接受的預約 → 顯示為共同預約（原本排程已是 booked 的格子不覆蓋）
     if (base.state !== 'booked') {
-      const bookedByRequest = getAcceptedBookingSlot(targetId, key);
+      const bookedByRequest = getAcceptedBookingSlot(viewAsSelf ? 'self' : memberId, key);
       if (bookedByRequest) return bookedByRequest;
     }
 
-    if (targetId === 'self') {
-      if (base.state !== 'booked' && selfOverride) {
-        return selfOverride === 'busy'
-          ? { state: 'busy', label: '個人忙碌', manualOverride: true }
-          : { state: 'available', label: '目前有空', manualOverride: true };
+    const override = getUserOverridesMap(memberId).get(key);
+    if (base.state !== 'booked' && override) {
+      if (isSelfOverrideBusy(override)) {
+        if (viewAsSelf) {
+          return {
+            state: 'busy',
+            label: override.label || '個人忙碌',
+            sub: override.note || '',
+            custom: Boolean(override.custom),
+            manualOverride: true
+          };
+        }
+        return { state: 'busy', label: '忙碌時段' };
       }
+      return {
+        state: 'available',
+        label: viewAsSelf ? '目前有空' : '可預約',
+        manualOverride: true
+      };
+    }
+
+    if (viewAsSelf) {
+      if (base.state === 'available') return { ...base, label: '目前有空' };
+      if (base.state === 'busy' && base.label === '忙碌時段') return { ...base, label: '個人忙碌' };
       return base;
     }
 
-    // 群組視圖：即時連動使用者 A 在「我的時間表」手動標記的忙碌狀態
-    if (schedule.mode === 'group' && selfOverride === 'busy' && base.state !== 'booked') {
-      const members = GROUP_MEMBERS[targetId] || [];
-      const includesSelf = members.some((m) => m.id === 'u-a');
-      if (includesSelf) {
-        if (base.state === 'available') {
-          return { state: 'partial', unavailable: [MEMBERS.A] };
-        }
-        if (base.state === 'partial' && Array.isArray(base.unavailable)) {
-          const alreadyListed = base.unavailable.some((m) => m.id === 'u-a');
-          return {
-            state: 'partial',
-            unavailable: alreadyListed ? base.unavailable : [MEMBERS.A, ...base.unavailable]
-          };
-        }
+    if (base.state === 'available') return { state: 'available', label: '可預約' };
+    if (base.state === 'busy') return { state: 'busy', label: '忙碌時段' };
+    return base;
+  }
+
+  function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
+    // 【蔡勁宏｜衝突整合】正式 busy 與群組共同時間仍取授權 API，不套用 Demo 個人覆寫。
+    if (live) {
+      const key = `${dateIso}|${timeStr}`;
+      const booked = getAcceptedBookingSlot(targetId, key);
+      if (booked) return booked;
+      if (targetId === 'self') {
+        if (pendingSelfEdits.has(key)) return { state: pendingSelfEdits.get(key) ? 'busy' : 'available', label: pendingSelfEdits.get(key) ? '個人忙碌' : '目前有空' };
+        const start = new Date(`${dateIso}T${timeStr}:00+08:00`).getTime();
+        const event = live.week(weekOffset)?.events.find(item => new Date(item.startAt).getTime() <= start && new Date(item.endAt).getTime() > start);
+        if (event) return { state: 'busy', label: event.title, custom: event.title !== '個人忙碌' };
       }
+      return live.slotInfo(targetId, dateIso, timeStr, weekOffset);
+    }
+    const key = `${dateIso}|${timeStr}`;
+
+    if (targetId === 'self') {
+      return getMemberEffectiveSlot(currentUserId, dayIdx, timeStr, weekOffset, dateIso, true);
     }
 
-    return base;
+    const schedule = MOCK_SCHEDULES[targetId] || MOCK_SCHEDULES['u-b'];
+
+    if (schedule.mode === 'group') {
+      const base = schedule.getSlot(dayIdx, timeStr, weekOffset);
+      if (base && base.state === 'booked') return base;
+
+      const bookedByRequest = getAcceptedBookingSlot(targetId, key);
+      if (bookedByRequest) return bookedByRequest;
+
+      // 單一資料來源：即時彙算群組內每位成員的實際有效狀態，確保與個人頁 100% 一致
+      const members = GROUP_MEMBERS[targetId] || [];
+      if (members.length === 0) return { state: 'available', label: '全員可約' };
+
+      const unavailable = [];
+      members.forEach((member) => {
+        const mSlot = getMemberEffectiveSlot(member.id, dayIdx, timeStr, weekOffset, dateIso, false);
+        if (mSlot.state !== 'available') {
+          unavailable.push(member);
+        }
+      });
+
+      if (unavailable.length === 0) {
+        return { state: 'available', label: '全員可約' };
+      }
+      if (unavailable.length === members.length) {
+        return { state: 'busy', label: '忙碌時段' };
+      }
+      return { state: 'partial', unavailable };
+    }
+
+    return getMemberEffectiveSlot(targetId, dayIdx, timeStr, weekOffset, dateIso, false);
   }
 
   function buildSlotMeta(targetId, scheduleMode, day, timeStr, info, isSelected, customEndTime, spanCount) {
@@ -646,13 +783,25 @@
         badgeText: isSelected ? '已選取' : '部分不行',
         title: `${names || '部分成員'} 此時段無法參與`,
         desc: `群組共 ${totalCount} 位成員中，目前有 ${availableCount} 位可參與（${names} 忙碌中）。`,
-        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '點擊或拖曳仍可選取此時段發送預約'
+        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '左鍵點擊／拖曳多選，或右鍵框選直接開啟預約視窗'
       };
     }
 
     if (info.state === 'busy') {
       if (scheduleMode === 'self') {
         const title = info.label || '個人忙碌';
+        if (info.custom) {
+          return {
+            timeRange,
+            state: 'busy',
+            badgeText: '個人行程',
+            title,
+            desc: info.sub
+              ? info.sub
+              : '你自行安排的個人事項，所屬群組會同步顯示你的頭像為不行。',
+            hint: '右鍵點擊／框選可編輯細項；左鍵點擊可快速改回「目前有空」'
+          };
+        }
         return {
           timeRange,
           state: 'busy',
@@ -661,7 +810,7 @@
           desc: info.manualOverride
             ? '你已手動標記此時段為忙碌，所屬群組會同步顯示你的頭像為不行。'
             : `固定排程「${title}」，目前不對外開放預約。`,
-          hint: '點擊或拖曳可立即切換回「目前有空」'
+          hint: '左鍵點擊／拖曳可切換回「目前有空」；右鍵框選可填寫詳細事項'
         };
       }
       return {
@@ -682,7 +831,7 @@
         badgeText: '目前有空',
         title: '開放可預約時段',
         desc: '好友與群組目前皆可查看並向你發送此時段的預約邀請。',
-        hint: '點擊或拖曳可標記為「個人忙碌」'
+        hint: '左鍵點擊／拖曳可標記為忙碌；右鍵點擊／框選可安排詳細事項'
       };
     }
 
@@ -694,7 +843,7 @@
         badgeText: isSelected ? '已選取' : '全員可約',
         title: '群組全員皆有空檔',
         desc: `群組內所有 ${totalCount} 位成員在此半小時區間均無衝突，最適合安排共同會議。`,
-        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '點擊或拖曳選取以發送群組預約'
+        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '左鍵點擊／拖曳多選，或右鍵框選直接開啟群組預約視窗'
       };
     }
 
@@ -704,7 +853,7 @@
       badgeText: isSelected ? '已選取' : '可預約',
       title: '對方此時段有空',
       desc: '此時段開放預約，送出申請後將通知對方審核確認。',
-      hint: isSelected ? '已加入預約清單，點擊可取消選取' : '點擊或拖曳選取以發送預約邀請'
+      hint: isSelected ? '已加入預約清單，點擊可取消選取' : '左鍵點擊／拖曳多選，或右鍵框選直接開啟預約視窗'
     };
   }
 
@@ -766,14 +915,50 @@
     return slot && !slot.classList.contains('slot-booked');
   }
 
+  function getSlotKeys(slot) {
+    if (!slot) return [];
+    const dateIso = slot.dataset.date;
+    const startTime = slot.dataset.time;
+    const span = Math.max(1, parseInt(slot.dataset.span || '1', 10));
+    const startIdx = TIME_SLOTS.indexOf(startTime);
+    if (startIdx === -1 || span === 1) {
+      return [`${dateIso}|${startTime}`];
+    }
+    const keys = [];
+    for (let i = 0; i < span && startIdx + i < TIME_SLOTS.length; i += 1) {
+      keys.push(`${dateIso}|${TIME_SLOTS[startIdx + i]}`);
+    }
+    return keys;
+  }
+
   function applySelfSlotState(slot, nextState) {
     if (!isSelfSlotEditable(slot)) return;
+    const keys = getSlotKeys(slot);
+    const wasCustomOrMerged =
+      slot.classList.contains('slot-self-event') ||
+      parseInt(slot.dataset.span || '1', 10) > 1;
+
+    const overridesMap = getUserOverridesMap(currentUserId);
+    keys.forEach((key) => {
+      // 【蔡勁宏｜衝突整合】僅收集這次改動的布林值，不能把 main 的物件與舊字串直接比較。
+      if (live) pendingSelfEdits.set(key, nextState === 'busy');
+      overridesMap.set(key, {
+        state: nextState,
+        label: nextState === 'busy' ? '個人忙碌' : '目前有空',
+        note: '',
+        custom: false
+      });
+    });
+    saveSelfSlotOverrides();
+
+    if (wasCustomOrMerged) {
+      renderCalendar(currentTargetId, currentWeekOffset);
+      return;
+    }
+
     const dateIso = slot.dataset.date;
     const timeStr = slot.dataset.time;
-    const key = `${dateIso}|${timeStr}`;
-    selfSlotOverrides.set(key, nextState);
-
-    slot.classList.remove('slot-available', 'slot-busy', 'is-selected');
+    slot.classList.remove('slot-available', 'slot-busy', 'slot-self-event', 'is-selected');
     slot.classList.add(`slot-${nextState}`);
     slot.removeAttribute('aria-disabled');
     slot.setAttribute('aria-pressed', String(nextState === 'busy'));
@@ -782,6 +967,8 @@
     if (labelSpan) {
       labelSpan.textContent = nextState === 'busy' ? '個人忙碌' : '目前有空';
     }
+    const subSpan = slot.querySelector('.calendar__slot-sub');
+    if (subSpan) subSpan.remove();
 
     const prevMeta = slotMetaMap.get(slot);
     const dayObj = {
@@ -935,6 +1122,56 @@
           continue;
         }
 
+        // 「我的時間表」自訂詳細事項：同日連續相同事項自動合併為單一跨列區塊
+        if (targetId === 'self' && info.state === 'busy' && info.custom) {
+          let span = 1;
+          while (
+            rowIdx + span < TIME_SLOTS.length &&
+            daySlots[rowIdx + span].state === 'busy' &&
+            daySlots[rowIdx + span].custom &&
+            daySlots[rowIdx + span].label === info.label &&
+            (daySlots[rowIdx + span].sub || '') === (info.sub || '')
+          ) {
+            span += 1;
+          }
+
+          const endTime = formatEndTime(TIME_SLOTS[rowIdx + span - 1]);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.date = day.date;
+          btn.dataset.time = timeStr;
+          btn.dataset.endTime = endTime;
+          btn.dataset.span = String(span);
+          btn.style.gridColumn = String(col);
+          btn.style.gridRow = span > 1 ? `${rowIdx + 2} / span ${span}` : String(rowIdx + 2);
+          btn.className = `calendar__slot slot-busy slot-self-event${span > 1 ? ' slot-busy--merged' : ''}`;
+          btn.setAttribute('aria-pressed', 'true');
+
+          slotMetaMap.set(
+            btn,
+            buildSlotMeta(targetId, schedule.mode, day, timeStr, info, false, endTime, span)
+          );
+
+          const labelSpan = document.createElement('span');
+          labelSpan.className = 'calendar__slot-label';
+          labelSpan.textContent = info.label || '個人事項';
+          btn.appendChild(labelSpan);
+
+          if (span > 1 || info.sub) {
+            const subSpan = document.createElement('span');
+            subSpan.className = 'calendar__slot-sub';
+            subSpan.textContent =
+              span > 1
+                ? `${timeStr}–${endTime}${info.sub ? ` · ${info.sub}` : ''}`
+                : info.sub;
+            btn.appendChild(subSpan);
+          }
+
+          fragment.appendChild(btn);
+          rowIdx += span;
+          continue;
+        }
+
         const endTime = formatEndTime(timeStr);
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1032,16 +1269,236 @@
     });
   }
 
-  // 滑鼠按住拖曳多選狀態機（「我的時間表」模式改為拖曳切換忙碌／空閒）
+  // 滑鼠按住拖曳多選狀態機（「我的時間表」：左鍵切換忙碌／空閒，右鍵框選彈窗安排詳細事項；好友／群組：左鍵多選、右鍵框選直接開啟預約視窗）
   let isDraggingSlots = false;
   let dragTargetState = true;
   let dragSelfState = 'busy';
+  let isRightDraggingSelf = false;
+  let isRightDraggingBooking = false;
+  let rightDraggedBookingCount = 0;
+  let suppressNextContextMenu = false;
+  const selfRightSelectedKeys = new Set();
+  const rightDragBookingKeys = new Set();
+
+  // 個人事項彈窗元素與控制邏輯
+  const selfEventModal = document.getElementById('selfEventModal');
+  const selfEventForm = document.getElementById('selfEventForm');
+  const selfEventSlotsList = document.getElementById('selfEventSlotsList');
+  const selfEventTitleInput = document.getElementById('selfEventTitleInput');
+  const selfEventNoteInput = document.getElementById('selfEventNoteInput');
+  const clearSelfEventBtn = document.getElementById('clearSelfEventBtn');
+  const closeSelfEventBtn = document.getElementById('closeSelfEventBtn');
+  const cancelSelfEventBtn = document.getElementById('cancelSelfEventBtn');
+  const selfEventCloseTriggers = document.querySelectorAll('[data-self-event-close]');
+  let activeSelfEventKeys = [];
+
+  function clearSelfRightPreview() {
+    selfRightSelectedKeys.clear();
+    if (calendarGrid && currentTargetId === 'self') {
+      calendarGrid.querySelectorAll('.calendar__slot.is-selected').forEach((el) => {
+        el.classList.remove('is-selected');
+      });
+    }
+  }
+
+  function closeSelfEventModal() {
+    if (!selfEventModal) return;
+    selfEventModal.classList.remove('is-open');
+    selfEventModal.setAttribute('aria-hidden', 'true');
+    activeSelfEventKeys = [];
+    clearSelfRightPreview();
+  }
+
+  function openSelfEventModal(keys) {
+    if (!selfEventModal || !keys || keys.length === 0) return;
+    activeSelfEventKeys = Array.from(new Set(keys)).sort();
+
+    if (selfEventSlotsList) {
+      selfEventSlotsList.innerHTML = '';
+      const merged = mergeConsecutiveSlots(activeSelfEventKeys);
+      merged.forEach((range) => {
+        const chip = document.createElement('span');
+        chip.className = 'slot-chip';
+        chip.textContent = `${range.date} ${range.start}–${range.end}（${range.hoursText}）`;
+        selfEventSlotsList.appendChild(chip);
+      });
+    }
+
+    // 若框選範圍內已有自訂個人事項，自動預填主題與細項方便修改
+    let prefillTitle = '';
+    let prefillNote = '';
+    let hasBusy = false;
+    const overridesMap = getUserOverridesMap(currentUserId);
+    activeSelfEventKeys.forEach((key) => {
+      // 【蔡勁宏｜衝突整合】正式右鍵編輯從已載入的 DB 行程預填，不把 Demo 備註當真實資料。
+      const [dateIso, clock] = key.split('|');
+      const start = new Date(`${dateIso}T${clock}:00+08:00`).getTime();
+      const stored = live?.week(currentWeekOffset)?.events.find(item => new Date(item.startAt).getTime() <= start && new Date(item.endAt).getTime() > start);
+      const ov = live ? (stored ? { state: 'busy', label: stored.title, custom: true } : null) : overridesMap.get(key);
+      if (isSelfOverrideBusy(ov)) {
+        hasBusy = true;
+        if (ov.custom && !prefillTitle) {
+          prefillTitle = ov.label || '';
+          prefillNote = ov.note || '';
+        }
+      }
+    });
+
+    // 若沒有手動覆寫但格子原本就是固定忙碌，也允許顯示「設為空閒」按鈕
+    if (!hasBusy && calendarGrid) {
+      hasBusy = activeSelfEventKeys.some((key) => {
+        const [d, t] = key.split('|');
+        const el = calendarGrid.querySelector(`.calendar__slot[data-date="${d}"][data-time="${t}"]`);
+        return el && el.classList.contains('slot-busy');
+      });
+    }
+
+    if (selfEventForm) {
+      selfEventForm.querySelectorAll('.form-field.is-invalid').forEach((f) => f.classList.remove('is-invalid'));
+    }
+    if (selfEventTitleInput) selfEventTitleInput.value = prefillTitle;
+    if (selfEventNoteInput) selfEventNoteInput.value = prefillNote;
+    if (clearSelfEventBtn) clearSelfEventBtn.hidden = !hasBusy;
+
+    selfEventModal.classList.add('is-open');
+    selfEventModal.setAttribute('aria-hidden', 'false');
+    if (selfEventTitleInput) {
+      window.setTimeout(() => {
+        selfEventTitleInput.focus();
+        selfEventTitleInput.select();
+      }, 30);
+    }
+  }
+
+  if (closeSelfEventBtn) closeSelfEventBtn.addEventListener('click', closeSelfEventModal);
+  if (cancelSelfEventBtn) cancelSelfEventBtn.addEventListener('click', closeSelfEventModal);
+  selfEventCloseTriggers.forEach((el) => el.addEventListener('click', closeSelfEventModal));
+
+  if (clearSelfEventBtn) {
+    clearSelfEventBtn.addEventListener('click', async () => {
+      // 【蔡勁宏｜衝突整合】正式清除使用同一批次交易；失敗保留彈窗，成功才顯示完成。
+      if (live) {
+        await live.formAction(selfEventForm, async () => {
+          const states = activeSelfEventKeys.map(key => { const [date, time] = key.split('|'); return { date, time, busy: false }; });
+          await live.request('PATCH', '/events/slots', { states });
+          await refreshLiveView(); closeSelfEventModal();
+        });
+        return;
+      }
+      const overridesMap = getUserOverridesMap(currentUserId);
+      activeSelfEventKeys.forEach((key) => {
+        overridesMap.set(key, {
+          state: 'available',
+          label: '目前有空',
+          note: '',
+          custom: false
+        });
+      });
+      saveSelfSlotOverrides();
+      const count = activeSelfEventKeys.length;
+      closeSelfEventModal();
+      renderCalendar(currentTargetId, currentWeekOffset);
+      showToast({
+        title: '已恢復為空閒',
+        message: `已清除 ${count} 個時段的個人行程設定。`
+      });
+    });
+  }
+
+  if (selfEventForm) {
+    selfEventForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const titleField = selfEventForm.querySelector('[data-field="selfEventTitle"]');
+      const titleVal = selfEventTitleInput ? selfEventTitleInput.value.trim() : '';
+      const noteVal = selfEventNoteInput ? selfEventNoteInput.value.trim() : '';
+
+      if (!titleVal) {
+        if (titleField) titleField.classList.add('is-invalid');
+        if (selfEventTitleInput) selfEventTitleInput.focus();
+        return;
+      }
+      if (titleField) titleField.classList.remove('is-invalid');
+
+      // 【蔡勁宏｜衝突整合】正式右鍵個人事項以同一交易存所有選取格與標題，避免只在 localStorage 顯示成功。
+      if (live) {
+        live.formAction(selfEventForm, async () => {
+          const states = activeSelfEventKeys.map(key => { const [date, time] = key.split('|'); return { date, time, busy: true }; });
+          await live.request('PATCH', '/events/slots', { states, title: titleVal });
+          await refreshLiveView(); closeSelfEventModal();
+        });
+        return;
+      }
+
+      const overridesMap = getUserOverridesMap(currentUserId);
+      activeSelfEventKeys.forEach((key) => {
+        overridesMap.set(key, {
+          state: 'busy',
+          label: titleVal,
+          note: noteVal,
+          custom: true
+        });
+      });
+      saveSelfSlotOverrides();
+
+      const mergedRanges = mergeConsecutiveSlots(activeSelfEventKeys);
+      const rangeSummary = mergedRanges.map((r) => `${r.date} ${r.start}–${r.end}`).join('、');
+      closeSelfEventModal();
+      renderCalendar(currentTargetId, currentWeekOffset);
+      showToast({
+        title: '已儲存個人事項',
+        message: `「${titleVal}」（${rangeSummary}）已更新至我的時間表。`
+      });
+    });
+
+    if (selfEventTitleInput) {
+      selfEventTitleInput.addEventListener('input', () => {
+        const titleField = selfEventForm.querySelector('[data-field="selfEventTitle"]');
+        if (titleField && selfEventTitleInput.value.trim()) {
+          titleField.classList.remove('is-invalid');
+        }
+      });
+    }
+  }
 
   if (calendarGrid) {
+    calendarGrid.addEventListener('contextmenu', (event) => {
+      if (event.target.closest('.calendar__slot')) {
+        event.preventDefault();
+      }
+    });
+
     calendarGrid.addEventListener('mousedown', (event) => {
-      if (event.button !== 0) return;
       const slot = event.target.closest('.calendar__slot');
       if (!slot) return;
+
+      // 「我的時間表」右鍵按下：開始框選個人詳細事項時段
+      if (event.button === 2 && currentTargetId === 'self') {
+        if (!isSelfSlotEditable(slot)) return;
+        event.preventDefault();
+        isRightDraggingSelf = true;
+        clearSelfRightPreview();
+        hideSlotTooltip();
+        getSlotKeys(slot).forEach((k) => selfRightSelectedKeys.add(k));
+        slot.classList.add('is-selected');
+        return;
+      }
+
+      // 好友／群組時間表右鍵按下：框選時段，放開右鍵直接開啟預約資訊彈窗
+      if (event.button === 2 && currentTargetId !== 'self') {
+        if (!isSlotSelectable(slot)) return;
+        event.preventDefault();
+        isRightDraggingBooking = true;
+        rightDraggedBookingCount = 1;
+        rightDragBookingKeys.clear();
+        hideSlotTooltip();
+        const key = `${slot.dataset.date}|${slot.dataset.time}`;
+        rightDragBookingKeys.add(key);
+        setSlotSelected(slot, true);
+        updateSelectionBar();
+        return;
+      }
+
+      if (event.button !== 0) return;
 
       if (currentTargetId === 'self') {
         if (!isSelfSlotEditable(slot)) return;
@@ -1065,7 +1522,26 @@
     calendarGrid.addEventListener('mouseover', (event) => {
       const slot = event.target.closest('.calendar__slot');
       if (!slot) {
-        if (!isDraggingSlots) hideSlotTooltip();
+        if (!isDraggingSlots && !isRightDraggingSelf && !isRightDraggingBooking) hideSlotTooltip();
+        return;
+      }
+
+      if (isRightDraggingSelf && currentTargetId === 'self') {
+        if (isSelfSlotEditable(slot)) {
+          getSlotKeys(slot).forEach((k) => selfRightSelectedKeys.add(k));
+          slot.classList.add('is-selected');
+        }
+        return;
+      }
+
+      if (isRightDraggingBooking && currentTargetId !== 'self') {
+        if (isSlotSelectable(slot)) {
+          const key = `${slot.dataset.date}|${slot.dataset.time}`;
+          rightDragBookingKeys.add(key);
+          setSlotSelected(slot, true);
+          rightDraggedBookingCount += 1;
+          updateSelectionBar();
+        }
         return;
       }
 
@@ -1127,10 +1603,38 @@
     calendarScroll.addEventListener('scroll', hideSlotTooltip, { passive: true });
   }
 
+  window.addEventListener('contextmenu', (event) => {
+    if (suppressNextContextMenu) {
+      event.preventDefault();
+      suppressNextContextMenu = false;
+    }
+  });
+
   window.addEventListener('mouseup', () => {
     isDraggingSlots = false;
     // 【蔡勁宏｜後端整合】滑鼠放開才提交本次拖曳全部格子，不在每次 mouseover 各自寫入。
     if (live) persistSelfEdits();
+    if (isRightDraggingSelf) {
+      isRightDraggingSelf = false;
+      suppressNextContextMenu = true;
+      window.setTimeout(() => {
+        suppressNextContextMenu = false;
+      }, 150);
+      if (selfRightSelectedKeys.size > 0) {
+        openSelfEventModal(Array.from(selfRightSelectedKeys));
+      }
+    }
+    if (isRightDraggingBooking) {
+      isRightDraggingBooking = false;
+      suppressNextContextMenu = true;
+      window.setTimeout(() => {
+        suppressNextContextMenu = false;
+      }, 150);
+      if (rightDraggedBookingCount > 0 && selectedSlotKeys.size > 0) {
+        toggleModal(true);
+      }
+      rightDraggedBookingCount = 0;
+    }
   });
 
   if (clearSelectionBtn) {
@@ -2239,7 +2743,24 @@
 
   function toggleModal(open) {
     if (!bookingModal) return;
-    if (open) populateBookingModal();
+    if (open) {
+      populateBookingModal();
+    } else if (rightDragBookingKeys.size > 0) {
+      // 右鍵快速框選後若取消預約彈窗，自動清除本次右鍵選取的時段
+      rightDragBookingKeys.forEach((key) => {
+        selectedSlotKeys.delete(key);
+        const [d, t] = key.split('|');
+        const slotEl = calendarGrid
+          ? calendarGrid.querySelector(`.calendar__slot[data-date="${d}"][data-time="${t}"]`)
+          : null;
+        if (slotEl) {
+          slotEl.classList.remove('is-selected');
+          slotEl.setAttribute('aria-pressed', 'false');
+        }
+      });
+      rightDragBookingKeys.clear();
+      updateSelectionBar();
+    }
     bookingModal.classList.toggle('is-open', open);
     bookingModal.setAttribute('aria-hidden', String(!open));
     if (open && bookingTitleInput) bookingTitleInput.focus();
@@ -2255,6 +2776,7 @@
   if (selectionConfirmBtn) {
     selectionConfirmBtn.addEventListener('click', () => {
       if (selectedSlotKeys.size === 0) return;
+      rightDragBookingKeys.clear();
       toggleModal(true);
     });
   }
@@ -2328,6 +2850,7 @@
           applyDrawerFilter();
           bookingForm.reset();
           selectedSlotKeys.clear();
+          rightDragBookingKeys.clear();
           toggleModal(false);
           renderCalendar(currentTargetId, currentWeekOffset);
           showToast({
@@ -2358,6 +2881,10 @@
     if (event.key !== 'Escape') return;
     if (sidebarContextMenu && sidebarContextMenu.classList.contains('is-open')) {
       closeContextMenu();
+    } else if (devUserSwitcher && !devUserSwitcher.hidden) {
+      devUserSwitcher.hidden = true;
+    } else if (selfEventModal && selfEventModal.classList.contains('is-open')) {
+      closeSelfEventModal();
     } else if (groupInviteModal && groupInviteModal.classList.contains('is-open')) {
       toggleGroupInviteModal(false);
     } else if (renameTargetModal && renameTargetModal.classList.contains('is-open')) {
@@ -2382,6 +2909,15 @@
 
   if (closeDrawerBtn) closeDrawerBtn.addEventListener('click', () => toggleDrawer(false));
 
+  // 點擊通知抽屜外部區域時自動收合，避免遮擋右側可選時段
+  document.addEventListener('click', (event) => {
+    if (!notificationDrawer || !notificationDrawer.classList.contains('is-open')) return;
+    if (notificationDrawer.contains(event.target)) return;
+    if (openDrawerBtn && openDrawerBtn.contains(event.target)) return;
+    if (toastContainer && toastContainer.contains(event.target)) return;
+    toggleDrawer(false);
+  });
+
   /* ------------------------------------------------------------------------
      7. 通知抽屜雙頁籤切換與審核卡片（接受 / 拒絕）互動
      [組員對接點 - 組員 2：預約 / 通知功能]
@@ -2393,7 +2929,16 @@
   const headerPendingBadge = document.getElementById('headerPendingBadge');
   const receivedPendingCount = document.getElementById('receivedPendingCount');
 
-  let currentDrawerFilter = 'all';
+  let currentDrawerFilter = 'pending';
+
+  function isCardProcessed(card) {
+    // 【蔡勁宏｜衝突整合】多人預約本人已回覆仍可能整筆 pending；通知篩選依整筆狀態，不能以停用按鈕判定完成。
+    if (live && card.dataset.workflowStatus) return card.dataset.workflowStatus !== 'pending';
+    return (
+      card.classList.contains('is-processed') ||
+      Boolean(card.querySelector('.badge-accepted, .badge-rejected'))
+    );
+  }
 
   function applyDrawerFilter() {
     drawerPanels.forEach((panel) => {
@@ -2402,7 +2947,15 @@
 
       cards.forEach((card) => {
         const cardType = card.dataset.requestType || 'booking';
-        const match = currentDrawerFilter === 'all' || cardType === currentDrawerFilter;
+        const processed = isCardProcessed(card);
+        let match = false;
+        if (currentDrawerFilter === 'pending') {
+          match = !processed;
+        } else if (currentDrawerFilter === 'processed') {
+          match = processed;
+        } else {
+          match = !processed && cardType === currentDrawerFilter;
+        }
         card.hidden = !match;
         if (match) visibleCount += 1;
       });
@@ -2412,9 +2965,12 @@
         if (!emptyEl) {
           emptyEl = document.createElement('p');
           emptyEl.className = 'drawer-empty';
-          emptyEl.textContent = '此分類目前沒有通知';
           panel.appendChild(emptyEl);
         }
+        emptyEl.textContent =
+          currentDrawerFilter === 'processed'
+            ? '目前尚無已處理的請求'
+            : '此分類目前沒有待處理通知';
         emptyEl.hidden = false;
       } else if (emptyEl) {
         emptyEl.hidden = true;
@@ -2424,7 +2980,7 @@
 
   drawerFilterPills.forEach((pill) => {
     pill.addEventListener('click', () => {
-      currentDrawerFilter = pill.dataset.filterType || 'all';
+      currentDrawerFilter = pill.dataset.filterType || 'pending';
       drawerFilterPills.forEach((btn) => {
         const active = btn === pill;
         btn.classList.toggle('is-active', active);
@@ -2520,6 +3076,7 @@
       }
     }
       updatePendingBadges();
+      applyDrawerFilter();
     }
 
     tabPanelReceived.addEventListener('click', (event) => {
@@ -2800,6 +3357,9 @@
   // 【蔡勁宏｜後端整合】本函式到 renderLiveInvitations 結束均為新增對接輔助區；將真實名單轉成原 UI 資料形狀。
   function syncLiveModel() {
     if (!live) return;
+    // 【蔡勁宏｜衝突整合】Demo 身分切換不影響 Session；畫面與原資料結構統一使用真實 ID。
+    currentUserId = live.user.id;
+    getUserOverridesMap(currentUserId).clear();
     Object.keys(MOCK_SCHEDULES).forEach(key => delete MOCK_SCHEDULES[key]);
     Object.keys(GROUP_MEMBERS).forEach(key => delete GROUP_MEMBERS[key]);
     function schedule(id, mode) {
@@ -2863,11 +3423,11 @@
 
   // 【蔡勁宏｜後端整合】將本人格子送 events/slots，單一交易保存；失敗重查還原並提示。
   function persistSelfEdits() {
-    if (!live || selfSlotOverrides.size === 0) return;
-    const states = [...selfSlotOverrides].map(([key, state]) => {
-      const [date, time] = key.split('|'); return { date, time, busy: state === 'busy' };
+    if (!live || pendingSelfEdits.size === 0) return;
+    const states = [...pendingSelfEdits].map(([key, busy]) => {
+      const [date, time] = key.split('|'); return { date, time, busy };
     });
-    selfSlotOverrides.clear(); calendarGrid.inert = true;
+    pendingSelfEdits.clear(); calendarGrid.inert = true;
     live.request('PATCH', '/events/slots', { states }).then(refreshLiveView).catch(async error => {
       showToast({ title: '時間表儲存失敗', message: error.message });
       try { await refreshLiveView(); } catch (_) {}
@@ -2876,6 +3436,7 @@
 
   // 【蔡勁宏｜後端整合】依 canRespond／myResponse 停用已回覆按鈕，分別呈現個人回覆與整筆狀態。
   function applyLiveBookingState(card, booking) {
+    card.dataset.workflowStatus = booking.status;
     const status = BOOKING_BADGES[booking.status] || BOOKING_BADGES.pending;
     const badge = card.querySelector('.request-card__badge');
     if (badge) {
@@ -2898,6 +3459,8 @@
       boxes[index].slice().reverse().forEach(invitation => {
         const received = index === 0; const who = received ? invitation.sender : invitation.receiver;
         const card = document.createElement('article'); card.className = 'request-card';
+        // 【蔡勁宏｜衝突整合】sent 邀請不需本人回覆，但待處理／已處理仍按邀請實際狀態分類。
+        card.dataset.workflowStatus = invitation.status;
         card.dataset.requestId = invitation.id; card.dataset.requestType = invitation.type === 'group' ? 'group-invite' : 'friend-invite';
         card.innerHTML = `<div class="request-card__top"><strong class="request-card__name">${escapeHtml(who.name)}</strong>
           <span class="request-card__badge badge-pending">待確認</span></div>
@@ -2909,20 +3472,283 @@
     });
   }
 
+  /* ------------------------------------------------------------------------
+     8. 開發者模式：一鍵觸發組員 Demo 指令與左下角切換操作身分（A / B / C / D / E）
+     ------------------------------------------------------------------------ */
+  const devModeToggleBtn = document.getElementById('devModeToggleBtn');
+  const devToolbar = document.getElementById('devToolbar');
+  const devSimIncomingBtn = document.getElementById('devSimIncomingBtn');
+  const devSimAcceptBtn = document.getElementById('devSimAcceptBtn');
+  const devSimRejectBtn = document.getElementById('devSimRejectBtn');
+  const devResetDemoBtn = document.getElementById('devResetDemoBtn');
+  const currentUserCard = document.getElementById('currentUserCard');
+  const currentUserAvatar = document.getElementById('currentUserAvatar');
+  const currentUserName = document.getElementById('currentUserName');
+  const currentUserHandle = document.getElementById('currentUserHandle');
+  const devSwitchTag = document.getElementById('devSwitchTag');
+  const devUserSwitcher = document.getElementById('devUserSwitcher');
+
+  const CORE_USERS = [MEMBERS.A, MEMBERS.B, MEMBERS.C, MEMBERS.D, MEMBERS.E];
+  const DEMO_INCOMING_SAMPLES = [
+    { title: '臨時專題進度確認', date: '2026-12-04', time: '19:00' },
+    { title: '期末簡報對稿討論', date: '2026-12-03', time: '16:00' },
+    { title: '前後端 API 串接測試', date: '2026-12-05', time: '10:30' },
+    { title: '介面互動體驗走查', date: '2026-12-06', time: '15:00' }
+  ];
+  let demoIncomingSeq = 0;
+
+  function clearBookingCardsInDrawer() {
+    ['tabPanelReceived', 'tabPanelSent'].forEach((panelId) => {
+      const panel = document.getElementById(panelId);
+      if (!panel) return;
+      panel.querySelectorAll('.request-card[data-request-type="booking"]').forEach((c) => c.remove());
+    });
+  }
+
+  function syncFriendListForActiveUser() {
+    const friendListEl = document.getElementById('friendList');
+    if (!friendListEl) return;
+
+    // 確保除了目前操作者外，其餘核心成員皆列於左側好友清單，並隱藏自己
+    CORE_USERS.forEach((member) => {
+      let btn = friendListEl.querySelector(`.sidebar-item[data-target-id="${member.id}"]`);
+      if (member.id === currentUserId) {
+        if (btn && btn.closest('li')) {
+          btn.closest('li').hidden = true;
+        }
+        return;
+      }
+      if (!btn) {
+        const li = document.createElement('li');
+        const avatarCls = member.avatarClass ? ` ${member.avatarClass}` : '';
+        li.innerHTML = `
+          <button
+            type="button"
+            class="sidebar-item"
+            data-view-type="person"
+            data-target-id="${member.id}"
+            data-target-name="${member.name}"
+            data-target-meta="個人時間表 · ${member.handle}"
+          >
+            <span class="avatar${avatarCls}" aria-hidden="true">${member.name}</span>
+            <span class="sidebar-item__info">
+              <span class="sidebar-item__name">${member.name}</span>
+              <span class="sidebar-item__sub">${member.handle}</span>
+            </span>
+          </button>
+        `;
+        friendListEl.appendChild(li);
+      } else if (btn.closest('li')) {
+        btn.closest('li').hidden = false;
+      }
+    });
+  }
+
+  function renderDevUserSwitcher() {
+    if (!devUserSwitcher) return;
+    devUserSwitcher.innerHTML = '<div class="dev-user-switcher__title">選擇模擬操作身分</div>';
+    CORE_USERS.forEach((member) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dev-user-switcher__item${member.id === currentUserId ? ' is-current' : ''}`;
+      btn.setAttribute('role', 'menuitem');
+      const avatarCls = member.avatarClass ? ` ${member.avatarClass}` : '';
+      btn.innerHTML = `
+        <span class="avatar${avatarCls}" aria-hidden="true">${member.name}</span>
+        <span>${member.name}${member.id === currentUserId ? '（目前）' : ''}</span>
+        <span class="dev-user-switcher__handle">${member.handle}</span>
+      `;
+      btn.addEventListener('click', () => {
+        switchActiveUser(member.id);
+      });
+      devUserSwitcher.appendChild(btn);
+    });
+  }
+
+  function switchActiveUser(userId) {
+    // 【蔡勁宏｜衝突整合】模擬身分切換只供 mock；正式身分須由帳號登入取得。
+    if (live) return;
+    const member = CORE_USERS.find((m) => m.id === userId) || MEMBERS.A;
+    currentUserId = member.id;
+
+    if (currentUserCard) currentUserCard.dataset.userId = member.id;
+    if (currentUserAvatar) {
+      currentUserAvatar.className = `avatar${member.avatarClass ? ` ${member.avatarClass}` : ''}`;
+      currentUserAvatar.textContent = member.name;
+    }
+    if (currentUserName) currentUserName.textContent = member.name;
+    if (currentUserHandle) currentUserHandle.textContent = member.handle;
+
+    if (window.BookingAPI && window.BookingAPI.demo && typeof window.BookingAPI.demo.setCurrentUser === 'function') {
+      window.BookingAPI.demo.setCurrentUser(member);
+    }
+
+    syncFriendListForActiveUser();
+    renderDevUserSwitcher();
+    if (devUserSwitcher) devUserSwitcher.hidden = true;
+
+    // 若目前正好檢視剛切換成為的對象，自動切到「我的時間表」避免自己約自己
+    if (currentTargetId === member.id) {
+      const selfBtn = document.querySelector('.sidebar-item[data-target-id="self"]');
+      if (selfBtn) {
+        selfBtn.click();
+      } else {
+        currentTargetId = 'self';
+        renderCalendar(currentTargetId, currentWeekOffset);
+      }
+    } else {
+      renderCalendar(currentTargetId, currentWeekOffset);
+    }
+
+    clearBookingCardsInDrawer();
+    syncBookings();
+
+    showToast({
+      title: '已切換模擬身分',
+      message: `目前操作者：${member.name}（${member.handle}），我的時間表與通知已同步更新。`
+    });
+  }
+
+  function setDevMode(active) {
+    // 【蔡勁宏｜衝突整合】正式頁不能開啟 Demo 工具列或切換成假身分。
+    isDevMode = !live && Boolean(active);
+    if (devModeToggleBtn) {
+      devModeToggleBtn.classList.toggle('is-active', isDevMode);
+      devModeToggleBtn.setAttribute('aria-pressed', String(isDevMode));
+    }
+    if (devToolbar) devToolbar.hidden = !isDevMode;
+    if (devSwitchTag) devSwitchTag.hidden = !isDevMode;
+    if (currentUserCard) currentUserCard.classList.toggle('is-dev-clickable', isDevMode);
+    if (!isDevMode && devUserSwitcher) {
+      devUserSwitcher.hidden = true;
+    }
+    if (isDevMode) {
+      renderDevUserSwitcher();
+    }
+  }
+
+  if (devModeToggleBtn) {
+    devModeToggleBtn.addEventListener('click', () => {
+      setDevMode(!isDevMode);
+      showToast({
+        title: isDevMode ? '已開啟開發者模式' : '已關閉開發者模式',
+        message: isDevMode
+          ? '可使用上方 Demo 工具列模擬預約事件，或點擊左下角切換操作身分。'
+          : '已恢復一般使用者介面。'
+      });
+    });
+  }
+
+  if (currentUserCard) {
+    currentUserCard.addEventListener('click', (event) => {
+      if (!isDevMode) return;
+      event.stopPropagation();
+      if (!devUserSwitcher) return;
+      renderDevUserSwitcher();
+      devUserSwitcher.hidden = !devUserSwitcher.hidden;
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    if (
+      devUserSwitcher &&
+      !devUserSwitcher.hidden &&
+      !devUserSwitcher.contains(event.target) &&
+      !(currentUserCard && currentUserCard.contains(event.target))
+    ) {
+      devUserSwitcher.hidden = true;
+    }
+  });
+
+  if (devSimIncomingBtn) {
+    devSimIncomingBtn.addEventListener('click', () => {
+      if (!window.BookingAPI || !window.BookingAPI.demo) {
+        showToast({ title: '無法觸發 Demo', message: '目前非 Mock 模式，無法模擬預約。' });
+        return;
+      }
+      const sample = DEMO_INCOMING_SAMPLES[demoIncomingSeq % DEMO_INCOMING_SAMPLES.length];
+      demoIncomingSeq += 1;
+      window.BookingAPI.demo.simulateIncoming(sample);
+      syncBookings({ notifyNew: true });
+    });
+  }
+
+  function triggerDevReply(action) {
+    if (!window.BookingAPI || !window.BookingAPI.demo) {
+      showToast({ title: '無法觸發 Demo', message: '目前非 Mock 模式，無法模擬對方回覆。' });
+      return;
+    }
+    window.BookingAPI.listBookings('sent').then((sentList) => {
+      const pending = sentList.find((b) => b.status === 'pending');
+      if (!pending) {
+        showToast({
+          title: '尚無待確認的發出預約',
+          message: '請先在行事曆選取時段送出一筆預約，再點此模擬對方回覆。'
+        });
+        return;
+      }
+      window.BookingAPI.demo.simulateReply(pending.id, action);
+      syncBookings().then(() => {
+        showToast({
+          title: action === 'accept' ? '已模擬對方接受預約' : '已模擬對方拒絕預約',
+          message:
+            action === 'accept'
+              ? `對方已接受「${pending.title}」，已加入雙方行事曆並移至「已處理」。`
+              : `對方已拒絕「${pending.title}」，狀態已更新並移至「已處理」。`
+        });
+      });
+    });
+  }
+
+  if (devSimAcceptBtn) {
+    devSimAcceptBtn.addEventListener('click', () => triggerDevReply('accept'));
+  }
+
+  if (devSimRejectBtn) {
+    devSimRejectBtn.addEventListener('click', () => triggerDevReply('reject'));
+  }
+
+  if (devResetDemoBtn) {
+    devResetDemoBtn.addEventListener('click', () => {
+      if (window.BookingAPI && window.BookingAPI.demo) {
+        window.BookingAPI.demo.reset();
+      }
+      clearBookingCardsInDrawer();
+      syncBookings().then(() => {
+        renderCalendar(currentTargetId, currentWeekOffset);
+        showToast({
+          title: '已重置 Demo 資料',
+          message: '預約資料已回復至初始示範狀態。'
+        });
+      });
+    });
+  }
+
   // 每分鐘自動更新今日當前時間線位置
   window.setInterval(updateCurrentTimeLine, 60000);
 
   // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
   // 【蔡勁宏｜後端整合】正式初始化清示範卡片、載入本人與行程管理入口；else 保留原展示。
   if (live) {
+    // 【蔡勁宏｜衝突整合】正式頁沿用真實登入；Demo 切換與未持久化備註不提供假成功操作。
+    devModeToggleBtn.hidden = true;
+    devToolbar.hidden = true;
+    devUserSwitcher.hidden = true;
+    if (selfEventNoteInput) {
+      selfEventNoteInput.disabled = true;
+      selfEventNoteInput.closest('.form-field').hidden = true;
+    }
     document.querySelectorAll('.request-card').forEach(card => card.remove());
     syncLiveModel();
     activateSidebarItem(appSidebar.querySelector('[data-view-type="self"]'));
     live.mount(refreshLiveView);
   } else {
+    syncFriendListForActiveUser();
     renderGroupMembersBar(currentTargetId);
     renderCalendar(currentTargetId, currentWeekOffset);
   }
+  // 【蔡勁宏｜衝突整合】兩種入口均套用主分支通知篩選。
+  applyDrawerFilter();
 
   // [組員 2] 載入預約資料，之後每 30 秒同步一次（有人預約你時跳出右下角提醒）
   // 【蔡勁宏｜後端整合】首次同步完成才顯示正式 UI；同一函式繼續支援原 30 秒輪詢。

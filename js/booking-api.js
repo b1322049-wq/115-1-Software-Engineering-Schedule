@@ -21,8 +21,9 @@
   const USE_MOCK = !window.ShijianBackend;
   const API_BASE = '/api';
 
-  // 靜態展示的登入者；正式模式 currentUser() 從 adapter 取得，不把此 ID 傳給後端。
-  const CURRENT_USER = { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' };
+  // 目前登入者（mock 用；串接後由後端 session 決定，前端不需要傳）
+  let currentUserObj = { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' };
+  const DEFAULT_USER = { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' };
 
   /* ------------------------------------------------------------------------
      共用工具
@@ -73,10 +74,11 @@
 
   // 與 index.html 內示範卡片（req-101～req-203）一致的初始資料
   function seedBookings() {
+    const A = DEFAULT_USER;
     const B = { id: 'u-b', name: 'B', handle: '@user_b', avatarClass: 'avatar--teal' };
     const C = { id: 'u-c', name: 'C', handle: '@user_c', avatarClass: 'avatar--amber' };
     const D = { id: 'u-d', name: 'D', handle: '@user_d', avatarClass: 'avatar--rose' };
-    const me = CURRENT_USER;
+    const me = A;
     const meAsTarget = { type: 'user', id: me.id, name: me.name, avatarClass: me.avatarClass };
     const asTarget = (u) => ({ type: 'user', id: u.id, name: u.name, avatarClass: u.avatarClass });
     const range = (date, start, count) => {
@@ -136,9 +138,13 @@
   const mock = {
     listBookings(box) {
       if (box !== 'received' && box !== 'sent') return fail('box 參數需為 received 或 sent');
-      const me = CURRENT_USER.id;
+      const me = currentUserObj.id;
       const list = loadStore()
-        .filter((b) => (box === 'sent' ? b.sender.id === me : b.sender.id !== me))
+        .filter((b) =>
+          box === 'sent'
+            ? b.sender.id === me
+            : b.sender.id !== me && (b.target.id === me || b.target.type === 'group')
+        )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return delay(clone(list), 120);
     },
@@ -155,7 +161,7 @@
       const conflict = store.find(
         (b) =>
           b.status === 'accepted' &&
-          (isParty(b, CURRENT_USER.id) || isParty(b, payload.targetId)) &&
+          (isParty(b, currentUserObj.id) || isParty(b, payload.targetId)) &&
           b.slots.some((s) => wanted.has(slotKey(s)))
       );
       if (conflict) {
@@ -165,7 +171,7 @@
       const now = new Date().toISOString();
       const booking = {
         id: `bk-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-        sender: clone(CURRENT_USER),
+        sender: clone(currentUserObj),
         target: {
           type: payload.targetType,
           id: payload.targetId,
@@ -189,7 +195,7 @@
       if (action !== 'accept' && action !== 'reject') return fail('action 需為 accept 或 reject');
       const booking = loadStore().find((b) => b.id === id);
       if (!booking) return fail('找不到這筆預約，可能已被刪除');
-      if (booking.sender.id === CURRENT_USER.id) return fail('不能審核自己發出的預約');
+      if (booking.sender.id === currentUserObj.id) return fail('不能審核自己發出的預約');
       if (booking.status !== 'pending') return fail('這筆預約已經處理過了');
       booking.status = action === 'accept' ? 'accepted' : 'rejected';
       booking.updatedAt = new Date().toISOString();
@@ -198,8 +204,19 @@
     }
   };
 
-  // Demo／測試用：在瀏覽器 Console 模擬「另一個人」的操作（串接後端後不需要）
+  // Demo／測試用：在瀏覽器 Console 或開發者模式模擬「另一個人」的操作（串接後端後不需要）
   const demo = {
+    // 切換目前模擬登入者（開發者模式演示用）
+    setCurrentUser(user) {
+      if (!user || !user.id) return false;
+      currentUserObj = {
+        id: user.id,
+        name: user.name || user.id,
+        handle: user.handle || `@${user.id}`,
+        avatarClass: user.avatarClass || ''
+      };
+      return true;
+    },
     // 模擬對方回覆你發出的預約：BookingAPI.demo.simulateReply('bk-xxx', 'accept')
     simulateReply(id, action) {
       const booking = loadStore().find((b) => b.id === id);
@@ -210,15 +227,25 @@
       return true;
     },
     // 模擬有人預約你：BookingAPI.demo.simulateIncoming()
-    simulateIncoming({ title = '臨時討論', date = '2026-12-04', time = '19:00' } = {}) {
+    simulateIncoming({ title = '臨時討論', date = '2026-12-04', time = '19:00', sender } = {}) {
       const now = new Date().toISOString();
+      const defaultSender =
+        currentUserObj.id === 'u-b'
+          ? { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' }
+          : { id: 'u-b', name: 'B', handle: '@user_b', avatarClass: 'avatar--teal' };
+      const chosenSender = sender || defaultSender;
       const booking = {
         id: `bk-in-${Date.now().toString(36)}`,
-        sender: { id: 'u-b', name: 'B', handle: '@user_b', avatarClass: 'avatar--teal' },
-        target: { type: 'user', id: CURRENT_USER.id, name: CURRENT_USER.name, avatarClass: CURRENT_USER.avatarClass },
+        sender: chosenSender,
+        target: {
+          type: 'user',
+          id: currentUserObj.id,
+          name: currentUserObj.name,
+          avatarClass: currentUserObj.avatarClass
+        },
         title,
-        contact: 'line: user_b',
-        note: '（Console 模擬的預約）',
+        contact: `line: ${chosenSender.handle.replace(/^@/, '')}`,
+        note: '（開發者模式模擬的預約邀請）',
         slots: [{ date, time }],
         status: 'pending',
         createdAt: now,
@@ -291,7 +318,7 @@
     USE_MOCK,
     STATUS,
     // 【蔡勁宏｜後端整合】正式登入者由 bootstrap 載入；不把示範 u-a 當成真實身分。呼叫端需先等待 live.ready。
-    currentUser: () => clone(window.ShijianBackend ? window.ShijianBackend.user : CURRENT_USER),
+    currentUser: () => clone(window.ShijianBackend ? window.ShijianBackend.user : currentUserObj),
     /** 取得預約清單；box：'received'（別人約我）或 'sent'（我約別人） */
     listBookings: (box) => impl.listBookings(box),
     /** 送出預約；payload 見 API 規格 */

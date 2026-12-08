@@ -294,13 +294,47 @@
   border-color: var(--color-border-strong);
 }
 
-/* 「我的時間表」模式：忙碌格可點擊／拖曳切換回空閒 */
+/* 「我的時間表」模式：忙碌格可點擊／拖曳切換回空閒，右鍵框選可安排個人細項 */
 .calendar.is-self-mode .calendar__slot.slot-busy {
   cursor: pointer;
 }
 
 .calendar.is-self-mode .calendar__slot.slot-busy:hover {
   border-color: var(--color-primary);
+}
+
+/* 「我的時間表」自訂詳細事項卡片樣式（與一般匿名忙碌做出視覺區隔） */
+.calendar.is-self-mode .calendar__slot.slot-self-event {
+  border-left: 3px solid var(--color-primary);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.calendar.is-self-mode .calendar__slot.slot-self-event .calendar__slot-sub {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.calendar.is-self-mode .calendar__slot.slot-busy--merged {
+  justify-content: flex-start;
+  padding: 8px 10px;
+  gap: 4px;
+}
+
+.calendar.is-self-mode .calendar__slot.slot-busy--merged .calendar__slot-label {
+  font-size: 13px;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.calendar.is-self-mode .calendar__slot.slot-busy--merged .calendar__slot-sub {
+  font-size: 11px;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.calendar.is-self-mode .calendar__slot.slot-busy--merged:hover {
+  transform: scale(1.02);
 }
 
 /* 群組「一鍵凸顯全員可約」篩選模式 */

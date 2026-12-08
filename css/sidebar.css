@@ -435,3 +435,90 @@
   background-color: var(--status-rejected-bg);
   color: var(--status-rejected-text);
 }
+
+/* ==========================================================================
+   開發者模式：左下角個人身分切換器（.sidebar-user-wrap / .dev-user-switcher）
+   ========================================================================== */
+.sidebar-user-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sidebar-user.is-dev-clickable {
+  cursor: pointer;
+  outline: 1px dashed var(--status-pending-text);
+  outline-offset: -3px;
+  transition: background-color var(--transition-fast);
+}
+
+.sidebar-user.is-dev-clickable:hover {
+  background-color: var(--color-sidebar-hover);
+}
+
+.sidebar-user__switch-tag {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--status-pending-bg);
+  color: var(--status-pending-text);
+  flex-shrink: 0;
+}
+
+.dev-user-switcher {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 6px);
+  z-index: calc(var(--z-modal) + 5);
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dev-user-switcher[hidden] {
+  display: none;
+}
+
+.dev-user-switcher__title {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 4px;
+}
+
+.dev-user-switcher__item {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  transition: background-color var(--transition-fast);
+}
+
+.dev-user-switcher__item:hover {
+  background-color: var(--color-bg-main);
+}
+
+.dev-user-switcher__item.is-current {
+  background-color: var(--color-sidebar-active);
+  font-weight: 600;
+}
+
+.dev-user-switcher__handle {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}

@@ -51,6 +51,8 @@ const { chromium } = require('playwright');
     async function refresh(page) {
       await closeDrawer(page);
       await page.locator('#openDrawerBtn').click();
+      // 【蔡勁宏｜衝突整合驗收】main 新增待處理／已處理篩選，查待回覆時明確切到待處理。
+      await page.locator('.drawer-filter-pill[data-filter-type="pending"]').click();
       // Opening notifications starts a fresh network sync; wait for it below by DOM condition.
     }
     async function addFriend(from, to) {
@@ -123,6 +125,42 @@ const { chromium } = require('playwright');
     await a.page.waitForFunction(() => window.ShijianBackend.week(0)?.events.length === 0);
     console.log('PASS 行程新增、查詢、修改、刪除；拖曳標記與重新整理保存');
 
+    // 【蔡勁宏｜衝突整合驗收】正式頁忽略 Demo 儲存、不提供假身分切換；右鍵個人事項確實經 API 保存與清除。
+    assert.equal(await a.page.locator('#devModeToggleBtn').isVisible(), false);
+    assert.equal(await a.page.evaluate(() => window.BookingAPI.demo), undefined);
+    await a.page.evaluate(({ day }) => localStorage.setItem('shijian.userSchedules.v1', JSON.stringify({
+      'u-a': { [`${day}|11:00`]: { state: 'busy', label: '不得混入正式資料', custom: true } }
+    })), { day });
+    await a.page.reload(); await a.page.locator('html[data-ready="true"]').waitFor();
+    assert.equal(await slot(a.page, '11:00').evaluate(el => el.classList.contains('slot-busy')), false);
+    const start = await slot(a.page, '11:00').boundingBox();
+    const end = await slot(a.page, '11:30').boundingBox();
+    await a.page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await a.page.mouse.down({ button: 'right' });
+    await a.page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 5 });
+    await a.page.mouse.up({ button: 'right' });
+    await a.page.locator('#selfEventModal[aria-hidden="false"]').waitFor();
+    assert.equal(await a.page.locator('#selfEventNoteInput').isDisabled(), true);
+    await a.page.locator('#selfEventTitleInput').fill('整合右鍵行程');
+    await a.page.locator('#selfEventForm [type="submit"]').click();
+    await a.page.locator('#selfEventModal[aria-hidden="true"]').waitFor({ state: 'attached' });
+    await a.page.reload(); await a.page.locator('html[data-ready="true"]').waitFor();
+    assert.match(await slot(a.page, '11:00').textContent(), /整合右鍵行程/);
+    assert.equal(await slot(a.page, '11:00').getAttribute('data-span'), '2');
+    await slot(a.page, '11:00').click({ button: 'right' });
+    await a.page.locator('#selfEventModal[aria-hidden="false"]').waitFor();
+    assert.equal(await a.page.locator('#selfEventTitleInput').inputValue(), '整合右鍵行程');
+    await a.page.locator('#selfEventTitleInput').fill('右鍵修改已保存');
+    await a.page.locator('#selfEventForm [type="submit"]').click();
+    await a.page.locator('#selfEventModal[aria-hidden="true"]').waitFor({ state: 'attached' });
+    await a.page.waitForFunction(() => window.ShijianBackend.week(0).events.filter(e => e.title === '右鍵修改已保存').length === 2);
+    await slot(a.page, '11:00').click({ button: 'right' });
+    await a.page.locator('#selfEventModal[aria-hidden="false"]').waitFor();
+    await a.page.locator('#clearSelfEventBtn').click();
+    await a.page.locator('#selfEventModal[aria-hidden="true"]').waitFor({ state: 'attached' });
+    await a.page.waitForFunction(() => window.ShijianBackend.week(0).events.length === 0);
+    console.log('PASS 正式模式隔離 Demo 身分與資料；右鍵新增、修改、清除及重載持久化');
+
     async function book(clock, title, crossWeek = false) {
       await closeDrawer(a.page);
       await a.page.locator(`#groupList [data-target-id="${groupId}"]`).click();
@@ -158,6 +196,7 @@ const { chromium } = require('playwright');
     await refresh(a.page);
     const accepted = a.page.locator('#tabPanelSent .request-card').filter({ hasText: '全員接受的預約' });
     await a.page.locator('.drawer-tab[data-tab="sent"]').click();
+    await a.page.locator('.drawer-filter-pill[data-filter-type="processed"]').click();
     await accepted.locator('.badge-accepted').waitFor();
     await closeDrawer(a.page);
     await a.page.waitForFunction(({ day }) => document.querySelector(`.calendar__slot[data-date="${day}"][data-time="15:00"]`)?.classList.contains('slot-booked'), { day });
@@ -166,6 +205,7 @@ const { chromium } = require('playwright');
     await refresh(b.page);
     const rejected = b.page.locator('#tabPanelReceived .request-card').filter({ hasText: '任一拒絕的預約' });
     await rejected.locator('[data-action="reject"]').click();
+    await b.page.locator('.drawer-filter-pill[data-filter-type="processed"]').click();
     await rejected.locator('.badge-rejected').waitFor();
     console.log('PASS 多人預約：本人接受仍等待、全員接受成立、任一拒絕終止');
 
@@ -186,6 +226,42 @@ const { chromium } = require('playwright');
     await a.page.goto(`${url}/mock`);
     await a.page.waitForFunction(() => window.BookingAPI && document.querySelectorAll('.calendar__slot').length > 0);
     assert.equal(await a.page.evaluate(() => window.BookingAPI.USE_MOCK), true);
+    // 【蔡勁宏｜衝突整合驗收】保留 main Demo 身分切換；右鍵預約取消只清除本次框選。
+    await a.page.locator('#devModeToggleBtn').click();
+    await a.page.locator('#currentUserCard').click();
+    await a.page.locator('#devUserSwitcher .dev-user-switcher__item').filter({ hasText: '@user_b' }).click();
+    await a.page.waitForFunction(() => window.BookingAPI.currentUser().id === 'u-b');
+    assert.equal(await a.page.locator('#currentUserCard').getAttribute('data-user-id'), 'u-b');
+    await a.page.locator('#friendList [data-target-id="u-a"]').click();
+    const candidate = a.page.locator('.calendar__slot.slot-available:not(.is-selected)').first();
+    await candidate.scrollIntoViewIfNeeded();
+    await candidate.click({ button: 'right' });
+    await a.page.locator('#bookingModal[aria-hidden="false"]').waitFor();
+    await a.page.locator('#cancelBookingBtn').click();
+    await a.page.locator('#bookingModal[aria-hidden="true"]').waitFor({ state: 'attached' });
+    assert.equal(await candidate.evaluate(el => el.classList.contains('is-selected')), false);
+    // 【蔡勁宏｜衝突整合驗收】靜態 Demo 的個人事項與備註仍按使用者保存，重新載入／切回 B 後可讀到。
+    await a.page.locator('#appSidebar [data-view-type="self"]').click();
+    const personal = a.page.locator('.calendar__slot.slot-available').first();
+    const personalDate = await personal.getAttribute('data-date');
+    const personalTime = await personal.getAttribute('data-time');
+    await personal.click({ button: 'right' });
+    await a.page.locator('#selfEventModal[aria-hidden="false"]').waitFor();
+    await a.page.locator('#selfEventTitleInput').fill('B的Demo事項');
+    await a.page.locator('#selfEventNoteInput').fill('備註應保留在B的示範資料');
+    await a.page.locator('#selfEventForm [type="submit"]').click();
+    await a.page.locator('#selfEventModal[aria-hidden="true"]').waitFor({ state: 'attached' });
+    await a.page.reload();
+    await a.page.locator('#devModeToggleBtn').click();
+    await a.page.locator('#currentUserCard').click();
+    await a.page.locator('#devUserSwitcher .dev-user-switcher__item').filter({ hasText: '@user_b' }).click();
+    await a.page.locator('#appSidebar [data-view-type="self"]').click();
+    const savedPersonal = a.page.locator(`.calendar__slot[data-date="${personalDate}"][data-time="${personalTime}"]`);
+    await savedPersonal.click({ button: 'right' });
+    await a.page.locator('#selfEventModal[aria-hidden="false"]').waitFor();
+    assert.equal(await a.page.locator('#selfEventTitleInput').inputValue(), 'B的Demo事項');
+    assert.equal(await a.page.locator('#selfEventNoteInput').inputValue(), '備註應保留在B的示範資料');
+    await a.page.locator('#cancelSelfEventBtn').click();
     console.log('PASS 375px 版面及原靜態 mock 展示');
     await a.page.route('**/api/session', route => route.abort());
     await a.page.goto(`${url}/schedule`);

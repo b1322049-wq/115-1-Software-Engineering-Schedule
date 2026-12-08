@@ -600,6 +600,42 @@ class BackendTests(unittest.TestCase):
             self.sql("INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES('missing','x','a','b','a','a')")
         self.assertEqual(self.data_snapshot(), before)
 
+    # 【蔡勁宏｜衝突整合驗收】右鍵個人事項沿用批次 API：只替換指定格、保留外側標題，不碰其他人的行程。
+    def test_merge_named_slots_preserve_fragments_and_privacy(self):
+        self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T14:00:00+08:00', '2026-12-09T16:00:00+08:00'), 201)
+        self.call(self.b, 'POST', '/api/events', self.event(), 201)
+        others = self.sql('SELECT * FROM calendar_events WHERE owner=?', (self.ids[1],))
+        states = [{'date': '2026-12-09', 'time': time, 'busy': True} for time in ('14:30', '15:30')]
+        self.assertEqual(self.call(self.a, 'PATCH', '/api/events/slots', {'states': states, 'title': '右鍵新事項'}), {'updatedSlots': 2})
+        self.assertEqual(self.sql('SELECT title,start_at,end_at FROM calendar_events WHERE owner=? ORDER BY start_at', (self.ids[0],)),
+            [('私人行程', '2026-12-09T06:00:00.000Z', '2026-12-09T06:30:00.000Z'),
+             ('右鍵新事項', '2026-12-09T06:30:00.000Z', '2026-12-09T07:00:00.000Z'),
+             ('私人行程', '2026-12-09T07:00:00.000Z', '2026-12-09T07:30:00.000Z'),
+             ('右鍵新事項', '2026-12-09T07:30:00.000Z', '2026-12-09T08:00:00.000Z')])
+        self.assertEqual(self.sql('SELECT * FROM calendar_events WHERE owner=?', (self.ids[1],)), others)
+        before = self.data_snapshot()
+        for value in ({'states': states, 'title': ''}, {'states': states, 'title': 'x' * 101},
+                      {'states': [{**states[0], 'busy': False}], 'title': '不應保存'}):
+            self.call(self.a, 'PATCH', '/api/events/slots', value, 400)
+            self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜衝突整合驗收】批次事項任一格撞 accepted 或寫第二格失敗時，連前面的替換與清除也必須回滾。
+    def test_merge_named_slots_rollback_on_conflict_and_write_failure(self):
+        self.friend(self.a, self.b, self.ids[1])
+        booking = self.call(self.a, 'POST', '/api/bookings', self.booking(), 201)
+        self.call(self.b, 'PATCH', '/api/bookings/' + booking['id'], {'action': 'accept'})
+        self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T15:00:00+08:00', '2026-12-09T16:00:00+08:00'), 201)
+        before = self.data_snapshot()
+        states = [{'date': '2026-12-09', 'time': time, 'busy': True} for time in ('15:00', '14:00')]
+        self.call(self.a, 'PATCH', '/api/events/slots', {'states': states, 'title': '不得部分成功'}, 409)
+        self.assertEqual(self.data_snapshot(), before)
+        self.sql("""CREATE TRIGGER fail_second_named_slot BEFORE INSERT ON calendar_events
+            WHEN NEW.title='故障測試' AND NEW.start_at='2026-12-09T07:30:00.000Z'
+            BEGIN SELECT RAISE(ABORT,'injected'); END""")
+        states = [{'date': '2026-12-09', 'time': time, 'busy': True} for time in ('15:00', '15:30')]
+        self.call(self.a, 'PATCH', '/api/events/slots', {'states': states, 'title': '故障測試'}, 500)
+        self.assertEqual(self.data_snapshot(), before)
+
     # 【蔡勁宏｜驗收新增】G01/G03/G04/G05/G06：驗證原關係表的 JSON 操作、owner 權限及回覆重送。
     def test_friend_and_group_permissions_and_replays(self):
         inv = self.call(self.a, 'POST', '/api/invitations', {'targetId': self.ids[1]}, 201)

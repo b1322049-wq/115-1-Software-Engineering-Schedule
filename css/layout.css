@@ -143,8 +143,9 @@ body {
   flex-shrink: 0;
 }
 
-/* 亮／暗色主題切換開關 */
-.theme-toggle {
+/* 亮／暗色主題切換開關與開發者模式開關 */
+.theme-toggle,
+.dev-toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -159,10 +160,72 @@ body {
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
-.theme-toggle:hover {
+.theme-toggle:hover,
+.dev-toggle:hover {
   background-color: var(--color-bg-main);
   border-color: var(--color-border-strong);
   color: var(--color-text-primary);
+}
+
+.dev-toggle.is-active {
+  background-color: var(--status-pending-bg);
+  border-color: var(--status-pending-text);
+  color: var(--status-pending-text);
+  font-weight: 600;
+}
+
+/* 開發者模式專屬 Demo 控制條 */
+.dev-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-6);
+  background-color: var(--color-surface);
+  border-bottom: 1px dashed var(--status-pending-text);
+  box-shadow: var(--shadow-sm);
+}
+
+.dev-toolbar[hidden] {
+  display: none;
+}
+
+.dev-toolbar__info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dev-toolbar__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background-color: var(--status-pending-bg);
+  color: var(--status-pending-text);
+}
+
+.dev-toolbar__hint {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.dev-toolbar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dev-toolbar__btn {
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  font-size: 12px;
 }
 
 .theme-toggle__icon--dark {
