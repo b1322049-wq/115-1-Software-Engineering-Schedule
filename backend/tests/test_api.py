@@ -273,6 +273,213 @@ class BackendTests(unittest.TestCase):
                          [{'startAt': '2026-12-09T06:00:00.000Z', 'endAt': '2026-12-09T08:00:00.000Z'}])
         self.assertEqual(self.data_snapshot(), before)
 
+    # 【蔡勁宏｜驗收新增】C01、G01/G02：接受前雙方無好友、反向重送唯一、接受後固定排序一筆，重送不改寫任何表。
+    def test_c_friend_invitation_relationship_and_replays(self):
+        invitation = self.call(self.b, 'POST', '/api/invitations', {'targetId': self.ids[0]}, 201)
+        path = '/api/invitations/' + invitation['id']
+        for client in (self.a, self.b):
+            self.assertEqual(self.call(client, 'GET', '/api/friends'), [])
+        self.assertEqual(self.sql('SELECT sender,receiver,status FROM invites'),
+                         [(self.ids[1], self.ids[0], 'pending')])
+        before = self.data_snapshot()
+        self.call(self.a, 'POST', '/api/invitations', {'targetId': self.ids[1]}, 409)
+        self.assertEqual(self.data_snapshot(), before)
+        accepted = self.call(self.a, 'PATCH', path, {'action': 'accept'})
+        self.assertEqual(accepted['status'], 'accepted')
+        self.assertEqual(self.sql('SELECT a,b FROM friends'), [tuple(sorted(self.ids[:2]))])
+        for client, expected in ((self.a, self.ids[1]), (self.b, self.ids[0])):
+            self.assertEqual([u['id'] for u in self.call(client, 'GET', '/api/friends')], [expected])
+        before = self.data_snapshot()
+        self.assertEqual(self.call(self.a, 'PATCH', path, {'action': 'accept'}), accepted)
+        self.assertEqual(self.data_snapshot(), before)
+        for client, target in ((self.a, self.ids[1]), (self.b, self.ids[0])):
+            self.call(client, 'POST', '/api/invitations', {'targetId': target}, 409)
+            self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜驗收新增】C02、G03/G04：逐步比對 owner/B/C 的 API 與 DB 名單，入群重送與移除 owner 均不得產生副作用。
+    def test_c_group_membership_replays_and_removal(self):
+        group = self.call(self.a, 'POST', '/api/groups', {'name': '成員驗收組'}, 201)
+        group_id = group['id']
+        path = '/api/groups/' + group_id
+
+        def assert_members(expected):
+            value = self.call(self.a, 'GET', path)
+            self.assertEqual(value['ownerId'], self.ids[0])
+            self.assertEqual(value['memberCount'], len(expected))
+            self.assertEqual([u['id'] for u in value['members']], sorted(expected))
+            self.assertEqual(self.sql('SELECT user FROM members WHERE team=? ORDER BY user', (group_id,)),
+                             [(user_id,) for user_id in sorted(expected)])
+
+        assert_members(self.ids[:1])
+        for index, client in ((1, self.b), (2, self.c)):
+            self.friend(self.a, client, self.ids[index])
+            invitation = self.call(self.a, 'POST', '/api/invitations',
+                {'targetId': self.ids[index], 'groupId': group_id}, 201)
+            assert_members(self.ids[:index])
+            self.call(client, 'GET', path, status=403)
+            reply_path = '/api/invitations/' + invitation['id']
+            accepted = self.call(client, 'PATCH', reply_path, {'action': 'accept'})
+            assert_members(self.ids[:index + 1])
+            before = self.data_snapshot()
+            self.assertEqual(self.call(client, 'PATCH', reply_path, {'action': 'accept'}), accepted)
+            self.assertEqual(self.data_snapshot(), before)
+            self.call(self.a, 'POST', '/api/invitations',
+                {'targetId': self.ids[index], 'groupId': group_id}, 409)
+            self.assertEqual(self.data_snapshot(), before)
+        before = self.data_snapshot()
+        self.call(self.a, 'DELETE', path + '/members/' + self.ids[0], status=409)
+        self.assertEqual(self.data_snapshot(), before)
+        self.call(self.a, 'DELETE', path + '/members/' + self.ids[1])
+        assert_members([self.ids[0], self.ids[2]])
+        before = self.data_snapshot()
+        self.call(self.b, 'GET', path, status=403)
+        self.assertEqual(self.data_snapshot(), before)
+        self.assertEqual(self.sql('PRAGMA foreign_key_check'), [])
+
+    # 【蔡勁宏｜驗收新增】C03、G05：專測 JSON 路由非 owner 的四種寫入與非收件者代回覆，不以 HTML 權限測試替代。
+    def test_c_group_non_owner_and_invitation_permissions_are_atomic(self):
+        group_id = self.group()
+        path = '/api/groups/' + group_id
+        invitation = self.call(self.c, 'POST', '/api/invitations', {'targetId': self.ids[1]}, 201)
+        before = self.data_snapshot()
+        attempts = [(self.b, 'POST', '/api/invitations', {'targetId': self.ids[3], 'groupId': group_id}),
+                    (self.b, 'PATCH', path, {'name': '越權改名'}),
+                    (self.b, 'DELETE', path, None),
+                    (self.b, 'DELETE', path + '/members/' + self.ids[2], None),
+                    (self.d, 'PATCH', '/api/invitations/' + invitation['id'], {'action': 'accept'})]
+        for client, method, route, value in attempts:
+            with self.subTest(method=method, route=route):
+                self.call(client, method, route, value, 403)
+                self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜驗收新增】C04、G06：好友／群組的接受及拒絕終態、非法 action，並逐帳號比對 sent/received 與 DB 範圍。
+    def test_c_invitation_terminal_actions_and_list_isolation(self):
+        def process(client, target, action, group_id=None):
+            value = {'targetId': target}
+            if group_id is not None:
+                value['groupId'] = group_id
+            invitation = self.call(self.a, 'POST', '/api/invitations', value, 201)
+            path = '/api/invitations/' + invitation['id']
+            before = self.data_snapshot()
+            for invalid in ('accepted', '', None, [], {'action': 'accept'}):
+                self.call(client, 'PATCH', path, {'action': invalid}, 400)
+                self.assertEqual(self.data_snapshot(), before)
+            replied = self.call(client, 'PATCH', path, {'action': action})
+            self.assertEqual(replied['status'], 'accepted' if action == 'accept' else 'rejected')
+            before = self.data_snapshot()
+            self.assertEqual(self.call(client, 'PATCH', path, {'action': action}), replied)
+            self.assertEqual(self.data_snapshot(), before)
+            self.call(client, 'PATCH', path, {'action': 'reject' if action == 'accept' else 'accept'}, 409)
+            self.assertEqual(self.data_snapshot(), before)
+
+        process(self.b, self.ids[1], 'accept')
+        process(self.c, self.ids[2], 'reject')
+        self.friend(self.a, self.c, self.ids[2])
+        group_id = self.call(self.a, 'POST', '/api/groups', {'name': '回覆驗收組'}, 201)['id']
+        process(self.b, self.ids[1], 'accept', group_id)
+        process(self.c, self.ids[2], 'reject', group_id)
+        before = self.data_snapshot()
+        for client, user_id in zip(self.clients, self.ids):
+            for box, column in (('sent', 'sender'), ('received', 'receiver')):
+                listed = self.call(client, 'GET', '/api/invitations?box=' + box)
+                expected = self.sql(f'SELECT id FROM invites WHERE {column}=? ORDER BY id DESC', (user_id,))
+                self.assertEqual([i['id'] for i in listed], [str(row[0]) for row in expected])
+                for invitation in listed:
+                    self.assertEqual(invitation[column]['id'], user_id)
+                    for field in ('sender', 'receiver'):
+                        self.assertEqual(set(invitation[field]), {'id', 'name', 'handle', 'avatarClass'})
+        for suffix in ('', '?box=all', '?box=sender'):
+            self.call(self.a, 'GET', '/api/invitations' + suffix, status=400)
+        self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜驗收新增】C05、G08：解除好友後重驗入群資格，邀請維持 pending 且不留下半筆成員／回覆。
+    def test_c_removed_friend_invalidates_group_invitation_atomically(self):
+        self.friend(self.a, self.b, self.ids[1])
+        group_id = self.call(self.a, 'POST', '/api/groups', {'name': '失效邀請組'}, 201)['id']
+        invitation = self.call(self.a, 'POST', '/api/invitations',
+            {'targetId': self.ids[1], 'groupId': group_id}, 201)
+        self.call(self.a, 'DELETE', '/api/friends/' + self.ids[1])
+        for client in (self.a, self.b):
+            self.assertEqual(self.call(client, 'GET', '/api/friends'), [])
+        before = self.data_snapshot()
+        self.call(self.b, 'PATCH', '/api/invitations/' + invitation['id'], {'action': 'accept'}, 409)
+        self.assertEqual(self.data_snapshot(), before)
+        self.assertEqual(self.sql('SELECT status FROM invites WHERE id=?', (invitation['id'],)), [('pending',)])
+        self.assertEqual(self.sql('SELECT user FROM members WHERE team=?', (group_id,)), [(self.ids[0],)])
+        self.call(self.a, 'POST', '/api/invitations', {'targetId': self.ids[1], 'groupId': group_id}, 403)
+        self.assertEqual(self.data_snapshot(), before)
+
+    # 【蔡勁宏｜驗收新增】C07：清除 Google 相關環境後建立應用，本機帳號可完成好友／群組／行程／預約；subject 不是登入憑證。
+    @patch.dict('os.environ', {}, clear=True)
+    def test_c_local_workflow_without_google_and_subject_forgery(self):
+        app = create_app(self.config)
+        clients = [app.test_client(), app.test_client()]
+        users = []
+        for index, client in enumerate(clients):
+            self.call(client, 'GET', '/api/session')
+            users.append(self.call(client, 'POST', '/api/auth/register',
+                {'name': f'本機{index}', 'email': f'local{index}@example.test', 'password': 'testing123'}, 201))
+        local_a, local_b = clients
+        self.friend(local_a, local_b, users[1]['id'])
+        group_id = self.call(local_a, 'POST', '/api/groups', {'name': '不依賴Google'}, 201)['id']
+        invitation = self.call(local_a, 'POST', '/api/invitations',
+            {'targetId': users[1]['id'], 'groupId': group_id}, 201)
+        self.call(local_b, 'PATCH', '/api/invitations/' + invitation['id'], {'action': 'accept'})
+        self.call(local_a, 'POST', '/api/events', self.event('2026-12-09T16:00:00+08:00', '2026-12-09T17:00:00+08:00'), 201)
+        booking = self.call(local_a, 'POST', '/api/bookings', self.booking('group', group_id), 201)
+        self.assertEqual(self.call(local_b, 'PATCH', '/api/bookings/' + booking['id'], {'action': 'accept'})['status'], 'accepted')
+        self.assertEqual(self.sql('SELECT account_subject FROM users WHERE id IN (?,?) ORDER BY id',
+                                 tuple(u['id'] for u in users)), [(None,), (None,)])
+        self.sql('UPDATE users SET account_subject=? WHERE id=?', ('victim-subject', self.ids[0]))
+        anonymous = app.test_client()
+        self.call(anonymous, 'GET', '/api/session')
+        before = self.data_snapshot()
+        attempts = [('/api/auth/login', {'account_subject': 'victim-subject'}),
+                    ('/api/auth/login', {'email': 'a@example.test', 'password': 'wrong', 'account_subject': 'victim-subject'}),
+                    ('/api/auth/register', {'name': '冒名', 'email': 'fake@example.test', 'password': 'testing123', 'account_subject': 'victim-subject'})]
+        for path, value in attempts:
+            self.call(anonymous, 'POST', path, value, 400)
+            self.assertFalse(self.call(anonymous, 'GET', '/api/session')['authenticated'])
+            self.assertEqual(self.data_snapshot(), before)
+        self.call(anonymous, 'GET', '/api/users/me', status=401)
+        self.assertEqual(self.sql('PRAGMA foreign_key_check'), [])
+
+    # 【蔡勁宏｜驗收新增】C06/C07 交接：實測原 HTML 與 JSON 兩項業務差異，不把「共用 DB」誤報為「全部規則一致」。
+    # 這是現況對照，不是新的產品需求；若組員統一規則，須同步更新 05 的差異表及此測試。
+    def test_c_html_json_invitation_rule_differences_for_handoff(self):
+        def form(client, path, **value):
+            with client.session_transaction() as session:
+                value['csrf'] = session['csrf']
+            response = client.post(path, data=value)
+            self.assertEqual(response.status_code, 302)
+
+        group_id = self.call(self.a, 'POST', '/api/groups', {'name': '入口差異對照組'}, 201)['id']
+        before = self.data_snapshot()
+        self.call(self.a, 'POST', '/api/invitations', {'targetId': self.ids[3], 'groupId': group_id}, 403)
+        self.assertEqual(self.data_snapshot(), before)
+        form(self.a, '/invite', target=self.ids[3], team=group_id)
+        self.assertEqual(self.sql('SELECT status FROM invites WHERE team=? AND receiver=?',
+                                 (group_id, self.ids[3])), [('pending',)])
+        # 同一筆邀請先經 JSON 拒絕非法 action，再以 HTML 操作，實測其目前將非 accept 當 reject 的行為。
+        invitation_id = self.sql('SELECT id FROM invites WHERE team=? AND receiver=?', (group_id, self.ids[3]))[0][0]
+        before = self.data_snapshot()
+        self.call(self.d, 'PATCH', f'/api/invitations/{invitation_id}', {'action': 'typo'}, 400)
+        self.assertEqual(self.data_snapshot(), before)
+        form(self.d, f'/respond/{invitation_id}', answer='typo')
+        self.assertEqual(self.sql('SELECT status FROM invites WHERE id=?', (invitation_id,)), [('rejected',)])
+        self.assertEqual(self.sql('SELECT user FROM members WHERE team=?', (group_id,)), [(self.ids[0],)])
+        self.friend(self.a, self.b, self.ids[1])
+        invitation = self.call(self.a, 'POST', '/api/invitations', {'targetId': self.ids[1], 'groupId': group_id}, 201)
+        self.call(self.a, 'DELETE', '/api/friends/' + self.ids[1])
+        before = self.data_snapshot()
+        self.call(self.b, 'PATCH', '/api/invitations/' + invitation['id'], {'action': 'accept'}, 409)
+        self.assertEqual(self.data_snapshot(), before)
+        form(self.b, '/respond/' + invitation['id'], answer='accept')
+        self.assertEqual(self.sql('SELECT user FROM members WHERE team=? ORDER BY user', (group_id,)),
+                         [(self.ids[0],), (self.ids[1],)])
+        self.assertEqual(self.sql('SELECT status FROM invites WHERE id=?', (invitation['id'],)), [('accepted',)])
+        self.assertEqual(self.sql('PRAGMA foreign_key_check'), [])
+
     # 【蔡勁宏｜驗收新增】U01/U04/U05/U06：驗證本機註冊登入、JSON／HTML 共用 Session、登出與公開欄位。
     def test_auth_register_login_logout_and_html_session(self):
         client = self.app.test_client()
@@ -562,12 +769,28 @@ class BackendTests(unittest.TestCase):
     # 【蔡勁宏｜驗收新增】G07：刪組保留帳號／歷史預約、結束 pending，且 foreign_key_check 無錯。
     def test_group_deletion_preserves_history_and_cleans_pending(self):
         group_id = self.group()
+        # 【蔡勁宏｜驗收新增】C05：刪組前另留一筆待處理入群邀請，明確驗證 JSON 刪除的 cascade，不借用 HTML 測試。
+        self.friend(self.a, self.d, self.ids[3])
+        self.call(self.a, 'POST', '/api/invitations', {'targetId': self.ids[3], 'groupId': group_id}, 201)
         first = self.call(self.a, 'POST', '/api/bookings', self.booking('group', group_id), 201)
         for client in (self.b, self.c):
             self.call(client, 'PATCH', '/api/bookings/' + first['id'], {'action': 'accept'})
         self.call(self.a, 'POST', '/api/bookings', self.booking('group', group_id,
             [{'date': '2026-12-09', 'time': '15:00'}]), 201)
+        before = self.data_snapshot()
+        unrelated_invites = self.sql('SELECT * FROM invites WHERE team IS NULL ORDER BY id')
+        history_fields = 'id,sender,target_type,target_user,target_name,title,contact,note,status,resolution_reason,created_at,updated_at'
+        accepted_history = self.sql(f'SELECT {history_fields} FROM bookings WHERE id=?', (first['id'],))
         self.call(self.a, 'DELETE', '/api/groups/' + group_id)
+        self.assertEqual(self.sql('SELECT * FROM teams WHERE id=?', (group_id,)), [])
+        self.assertEqual(self.sql('SELECT * FROM members WHERE team=?', (group_id,)), [])
+        self.assertEqual(self.sql('SELECT * FROM invites WHERE team=?', (group_id,)), [])
+        self.assertEqual(self.sql('SELECT * FROM invites WHERE team IS NULL ORDER BY id'), unrelated_invites)
+        after = self.data_snapshot()
+        for table in ('users', 'friends', 'calendar_events', 'booking_slots', 'booking_responses'):
+            self.assertEqual(after[table], before[table])
+        self.assertEqual(self.sql(f'SELECT {history_fields} FROM bookings WHERE id=?', (first['id'],)), accepted_history)
+        self.assertEqual(self.sql('SELECT target_team FROM bookings'), [(None,), (None,)])
         received = self.call(self.b, 'GET', '/api/bookings?box=received')
         self.assertEqual({b['status'] for b in received}, {'accepted', 'rejected'})
         self.assertTrue(all(b['target']['deleted'] and b['target']['name'] == '專題組' for b in received))
