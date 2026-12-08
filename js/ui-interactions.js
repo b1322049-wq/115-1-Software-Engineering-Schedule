@@ -257,6 +257,21 @@
   const selfSlotOverrides = new Map();
   // 每個時間格 DOM 對應的詳細說明資料（供懸浮氣泡使用）
   const slotMetaMap = new WeakMap();
+  // [組員 2] 已接受（accepted）預約的時段索引："YYYY-MM-DD|HH:MM" -> [{ label, parties, otherName }]
+  // 由 syncBookings() 依 BookingAPI 資料重建，行事曆渲染時疊加為「共同預約」
+  const acceptedBookingSlots = new Map();
+
+  function getAcceptedBookingSlot(targetId, key) {
+    const entries = acceptedBookingSlots.get(key);
+    if (!entries) return null;
+    const hit = entries.find((e) => targetId === 'self' || e.parties.includes(targetId));
+    if (!hit) return null;
+    return {
+      state: 'booked',
+      label: hit.label,
+      sub: targetId === 'self' ? `與 ${hit.otherName}` : '共同預約'
+    };
+  }
 
   /* ------------------------------------------------------------------------
      1. 亮／暗色主題切換
@@ -547,6 +562,12 @@
     const base = schedule.getSlot(dayIdx, timeStr, weekOffset);
     const key = `${dateIso}|${timeStr}`;
     const selfOverride = selfSlotOverrides.get(key);
+
+    // [組員 2] 已被接受的預約 → 顯示為共同預約（原本排程已是 booked 的格子不覆蓋）
+    if (base.state !== 'booked') {
+      const bookedByRequest = getAcceptedBookingSlot(targetId, key);
+      if (bookedByRequest) return bookedByRequest;
+    }
 
     if (targetId === 'self') {
       if (base.state !== 'booked' && selfOverride) {
@@ -2052,6 +2073,8 @@
   const bookingSlotsList = document.getElementById('bookingSlotsList');
   const bookingTitleInput = document.getElementById('bookingTitle');
   const bookingContactInput = document.getElementById('bookingContact');
+  const bookingNoteInput = document.getElementById('bookingNote');
+  const submitBookingBtn = document.getElementById('submitBookingBtn');
   const bookingFormFeedback = document.getElementById('bookingFormFeedback');
   const closeModalBtn = document.getElementById('closeModalBtn');
   const cancelBookingBtn = document.getElementById('cancelBookingBtn');
@@ -2064,8 +2087,32 @@
     bookingForm.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
     if (bookingFormFeedback) {
       bookingFormFeedback.textContent = '';
-      bookingFormFeedback.classList.remove('is-success');
+      bookingFormFeedback.classList.remove('is-success', 'is-error');
     }
+  }
+
+  // [組員 2] 表單層級訊息：kind 為 'success' / 'error'，空字串則清除
+  function setBookingFeedback(text, kind) {
+    if (!bookingFormFeedback) return;
+    bookingFormFeedback.textContent = text;
+    bookingFormFeedback.classList.toggle('is-success', kind === 'success');
+    bookingFormFeedback.classList.toggle('is-error', kind === 'error');
+  }
+
+  // [組員 2] 取得目前左側選中的預約對象（個人或群組）
+  function getCurrentBookingTarget() {
+    const item = appSidebar ? appSidebar.querySelector('.sidebar-item.is-active') : null;
+    const avatarEl = item ? item.querySelector('.avatar') : null;
+    const avatarClass = avatarEl
+      ? Array.from(avatarEl.classList).filter((c) => c !== 'avatar').join(' ')
+      : '';
+    const isGroup = item ? item.dataset.viewType === 'group' : String(currentTargetId).startsWith('g-');
+    return {
+      type: isGroup ? 'group' : 'user',
+      id: currentTargetId,
+      name: activeTargetName ? activeTargetName.textContent.trim() : currentTargetId,
+      avatarClass
+    };
   }
 
   function populateBookingModal() {
@@ -2143,23 +2190,61 @@
 
       if (!isValid) return;
 
-      // TODO [組員 2 / 組員 5]：改為呼叫後端 API 送出預約資料
-      const targetLabel = activeTargetName ? activeTargetName.textContent.trim() : '預約對象';
-      const titleText = bookingTitleInput ? bookingTitleInput.value.trim() : '預約邀請';
-      if (bookingFormFeedback) {
-        bookingFormFeedback.textContent = '已送出預約邀請（前端展示模式，待串接後端 API）';
-        bookingFormFeedback.classList.add('is-success');
+      if (!window.BookingAPI) {
+        setBookingFeedback('預約模組未載入（請確認 index.html 有引入 js/booking-api.js）', 'error');
+        return;
       }
-      showToast({
-        title: '已送出預約邀請',
-        message: `「${titleText}」已發送給 ${targetLabel}，等待對方確認。`,
-        actionText: '查看通知',
-        onAction: () => {
-          const sentTab = document.querySelector('.drawer-tab[data-tab="sent"]');
-          if (sentTab) sentTab.click();
-          toggleDrawer(true);
-        }
-      });
+
+      // [組員 2] 送出預約：資料交給 BookingAPI（目前為 mock，串接後改打後端 API）
+      const target = getCurrentBookingTarget();
+      const payload = {
+        targetType: target.type,
+        targetId: target.id,
+        targetName: target.name,
+        targetAvatarClass: target.avatarClass,
+        title: bookingTitleInput ? bookingTitleInput.value.trim() : '',
+        contact: bookingContactInput ? bookingContactInput.value.trim() : '',
+        note: bookingNoteInput ? bookingNoteInput.value.trim() : '',
+        slots: getSortedSelectedKeys().map((key) => {
+          const [date, time] = key.split('|');
+          return { date, time };
+        })
+      };
+
+      setBookingFeedback('', '');
+      if (submitBookingBtn) {
+        submitBookingBtn.disabled = true;
+        submitBookingBtn.textContent = '送出中…';
+      }
+
+      window.BookingAPI.createBooking(payload)
+        .then((booking) => {
+          upsertBookingCard(booking, 'sent');
+          applyDrawerFilter();
+          bookingForm.reset();
+          selectedSlotKeys.clear();
+          toggleModal(false);
+          renderCalendar(currentTargetId, currentWeekOffset);
+          showToast({
+            title: '已送出預約邀請',
+            message: `「${booking.title}」已發送給 ${booking.target.name}，等待對方確認。`,
+            actionText: '查看通知',
+            onAction: () => {
+              const sentTab = document.querySelector('.drawer-tab[data-tab="sent"]');
+              if (sentTab) sentTab.click();
+              toggleDrawer(true);
+            }
+          });
+        })
+        .catch((err) => {
+          setBookingFeedback(err.message || '送出失敗，請稍後再試', 'error');
+        })
+        .finally(() => {
+          if (submitBookingBtn) {
+            submitBookingBtn.disabled = false;
+            submitBookingBtn.textContent = '確認送出';
+          }
+        });
     });
   }
 
@@ -2267,6 +2352,71 @@
   });
 
   if (tabPanelReceived) {
+    function applyReviewResult(card, action) {
+    const badge = card.querySelector('.request-card__badge');
+
+    if (badge) {
+      badge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
+      if (action === 'accept') {
+        badge.classList.add('badge-accepted');
+        badge.textContent = '已接受';
+      } else if (action === 'reject') {
+        badge.classList.add('badge-rejected');
+        badge.textContent = '已拒絕';
+      }
+    }
+
+    card.classList.add('is-processed');
+    card.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.disabled = true;
+    });
+
+    // 若為群組入群邀請，點擊「同意加入」後將該好友正式加入對應群組並同步更新介面
+    if (card.dataset.requestType === 'group-invite') {
+      const groupId = card.dataset.groupId;
+      const memberId = card.dataset.memberId;
+      const memberName = card.dataset.memberName || memberId;
+      const memberAvatarClass = card.dataset.memberAvatarClass || '';
+      const sentRequestId = card.dataset.sentRequestId;
+
+      if (action === 'accept' && groupId && memberId) {
+        if (!GROUP_MEMBERS[groupId]) {
+          GROUP_MEMBERS[groupId] = [{ id: 'u-a', name: 'A', avatarClass: '' }];
+        }
+        const exists = GROUP_MEMBERS[groupId].some((m) => m.id === memberId);
+        if (!exists) {
+          GROUP_MEMBERS[groupId].push({
+            id: memberId,
+            name: memberName,
+            avatarClass: memberAvatarClass
+          });
+        }
+        syncGroupSidebarMeta(groupId);
+        if (currentTargetId === groupId) {
+          renderGroupMembersBar(groupId);
+          renderCalendar(currentTargetId, currentWeekOffset);
+        }
+      }
+
+      // 同步更新「發出的預約 / 通知」對應卡片的狀態標籤
+      if (sentRequestId) {
+        const sentCard = document.querySelector(`#tabPanelSent .request-card[data-request-id="${sentRequestId}"]`);
+        const sentBadge = sentCard ? sentCard.querySelector('.request-card__badge') : null;
+        if (sentBadge) {
+          sentBadge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
+          if (action === 'accept') {
+            sentBadge.classList.add('badge-accepted');
+            sentBadge.textContent = '已接受';
+          } else if (action === 'reject') {
+            sentBadge.classList.add('badge-rejected');
+            sentBadge.textContent = '已拒絕';
+          }
+        }
+      }
+    }
+      updatePendingBadges();
+    }
+
     tabPanelReceived.addEventListener('click', (event) => {
       const actionBtn = event.target.closest('[data-action]');
       if (!actionBtn) return;
@@ -2275,71 +2425,203 @@
       if (!card || card.classList.contains('is-processed')) return;
 
       const action = actionBtn.dataset.action;
-      const badge = card.querySelector('.request-card__badge');
 
-      if (badge) {
-        badge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
-        if (action === 'accept') {
-          badge.classList.add('badge-accepted');
-          badge.textContent = '已接受';
-        } else if (action === 'reject') {
-          badge.classList.add('badge-rejected');
-          badge.textContent = '已拒絕';
-        }
+      // [組員 2] 預約申請：先呼叫 API，成功後才更新卡片與行事曆；失敗則恢復按鈕
+      if ((card.dataset.requestType || 'booking') === 'booking' && window.BookingAPI) {
+        if (card.dataset.pending === 'true') return;
+        card.dataset.pending = 'true';
+        const buttons = card.querySelectorAll('[data-action]');
+        buttons.forEach((btn) => { btn.disabled = true; });
+
+        window.BookingAPI.reviewBooking(card.dataset.requestId, action)
+          .then((booking) => {
+            applyReviewResult(card, action);
+            onBookingReviewed(booking);
+          })
+          .catch((err) => {
+            buttons.forEach((btn) => { btn.disabled = false; });
+            showToast({ title: '操作失敗', message: err.message || '請稍後再試' });
+          })
+          .finally(() => {
+            delete card.dataset.pending;
+          });
+        return;
       }
 
-      card.classList.add('is-processed');
-      card.querySelectorAll('[data-action]').forEach((btn) => {
-        btn.disabled = true;
-      });
-
-      // 若為群組入群邀請，點擊「同意加入」後將該好友正式加入對應群組並同步更新介面
-      if (card.dataset.requestType === 'group-invite') {
-        const groupId = card.dataset.groupId;
-        const memberId = card.dataset.memberId;
-        const memberName = card.dataset.memberName || memberId;
-        const memberAvatarClass = card.dataset.memberAvatarClass || '';
-        const sentRequestId = card.dataset.sentRequestId;
-
-        if (action === 'accept' && groupId && memberId) {
-          if (!GROUP_MEMBERS[groupId]) {
-            GROUP_MEMBERS[groupId] = [{ id: 'u-a', name: 'A', avatarClass: '' }];
-          }
-          const exists = GROUP_MEMBERS[groupId].some((m) => m.id === memberId);
-          if (!exists) {
-            GROUP_MEMBERS[groupId].push({
-              id: memberId,
-              name: memberName,
-              avatarClass: memberAvatarClass
-            });
-          }
-          syncGroupSidebarMeta(groupId);
-          if (currentTargetId === groupId) {
-            renderGroupMembersBar(groupId);
-            renderCalendar(currentTargetId, currentWeekOffset);
-          }
-        }
-
-        // 同步更新「發出的預約 / 通知」對應卡片的狀態標籤
-        if (sentRequestId) {
-          const sentCard = document.querySelector(`#tabPanelSent .request-card[data-request-id="${sentRequestId}"]`);
-          const sentBadge = sentCard ? sentCard.querySelector('.request-card__badge') : null;
-          if (sentBadge) {
-            sentBadge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
-            if (action === 'accept') {
-              sentBadge.classList.add('badge-accepted');
-              sentBadge.textContent = '已接受';
-            } else if (action === 'reject') {
-              sentBadge.classList.add('badge-rejected');
-              sentBadge.textContent = '已拒絕';
-            }
-          }
-        }
-      }
-
-      // TODO [組員 2 / 組員 5]：依 card.dataset.requestId 與 action 呼叫後端 API 更新審核狀態
-      updatePendingBadges();
+      applyReviewResult(card, action);
     });
+  }
+
+  /* ------------------------------------------------------------------------
+     7.5 預約資料同步：通知抽屜卡片、行事曆共同預約與新預約提醒
+     [組員 2：預約 / 通知功能] 資料一律來自 window.BookingAPI（js/booking-api.js）
+     ------------------------------------------------------------------------ */
+  const BOOKING_BADGES = {
+    pending: { cls: 'badge-pending', text: '待確認' },
+    accepted: { cls: 'badge-accepted', text: '已接受' },
+    rejected: { cls: 'badge-rejected', text: '已拒絕' }
+  };
+  const BOOKING_POLL_MS = 30000;
+
+  function formatRelativeTime(isoStr) {
+    const diffMin = Math.floor((Date.now() - new Date(isoStr).getTime()) / 60000);
+    if (!Number.isFinite(diffMin) || diffMin < 1) return '剛剛';
+    if (diffMin < 60) return `${diffMin} 分鐘前`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} 小時前`;
+    const diffDay = Math.floor(diffHr / 24);
+    return diffDay === 1 ? '昨天' : `${diffDay} 天前`;
+  }
+
+  function setCardStatus(card, status) {
+    const badgeInfo = BOOKING_BADGES[status] || BOOKING_BADGES.pending;
+    const badge = card.querySelector('.request-card__badge');
+    if (badge) {
+      badge.classList.remove('badge-pending', 'badge-accepted', 'badge-rejected');
+      badge.classList.add(badgeInfo.cls);
+      badge.textContent = badgeInfo.text;
+    }
+    if (status !== 'pending') {
+      card.classList.add('is-processed');
+      card.querySelectorAll('[data-action]').forEach((btn) => { btn.disabled = true; });
+    }
+  }
+
+  function buildBookingCard(booking, box) {
+    const isReceived = box === 'received';
+    const who = isReceived ? booking.sender : booking.target;
+    const whoName = who.name || who.id;
+    const metaPrefix = isReceived
+      ? (booking.sender.handle || '預約申請')
+      : (booking.target.type === 'group' ? '群組預約' : '個人預約');
+    const ranges = mergeConsecutiveSlots(booking.slots.map((s) => `${s.date}|${s.time}`).sort());
+    const chips = ranges
+      .map((r) => `<span class="slot-chip">${escapeHtml(`${r.date} ${r.start}–${r.end}（${r.hoursText}）`)}</span>`)
+      .join('');
+    const avatarCls = who.avatarClass ? ` ${escapeHtml(who.avatarClass)}` : '';
+
+    const card = document.createElement('article');
+    card.className = 'request-card';
+    card.dataset.requestId = booking.id;
+    card.dataset.requestType = 'booking';
+    card.innerHTML = `
+      <div class="request-card__top">
+        <div class="request-card__sender">
+          <span class="avatar${avatarCls}" aria-hidden="true">${escapeHtml(whoName.charAt(0).toUpperCase())}</span>
+          <div class="request-card__sender-info">
+            <span class="request-card__name">${escapeHtml(whoName)}</span>
+            <span class="request-card__meta">${escapeHtml(metaPrefix)} · ${formatRelativeTime(booking.createdAt)}</span>
+          </div>
+        </div>
+        <span class="request-card__badge badge-pending">待確認</span>
+      </div>
+      <p class="request-card__subject">${escapeHtml(booking.title)}</p>
+      <div class="request-card__slots">${chips}</div>
+      ${booking.note ? `<p class="request-card__note">${escapeHtml(booking.note)}</p>` : ''}
+      ${isReceived && booking.contact ? `<p class="request-card__note">聯絡方式：${escapeHtml(booking.contact)}</p>` : ''}
+      ${isReceived ? `
+      <div class="request-card__actions">
+        <button type="button" class="btn btn-accept" data-action="accept">接受</button>
+        <button type="button" class="btn btn-reject" data-action="reject">拒絕</button>
+      </div>` : ''}
+    `;
+    setCardStatus(card, booking.status);
+    return card;
+  }
+
+  // 卡片已存在就只同步狀態；不存在就新增到清單最上方。回傳 true 代表是新卡片
+  function upsertBookingCard(booking, box) {
+    const panel = document.getElementById(box === 'received' ? 'tabPanelReceived' : 'tabPanelSent');
+    if (!panel) return false;
+    const existing = Array.from(panel.querySelectorAll('.request-card'))
+      .find((el) => el.dataset.requestId === booking.id);
+    if (existing) {
+      if (existing.dataset.pending !== 'true') setCardStatus(existing, booking.status);
+      return false;
+    }
+    panel.prepend(buildBookingCard(booking, box));
+    return true;
+  }
+
+  // 依所有已接受的預約重建行事曆索引；有變動時回傳 true
+  function rebuildAcceptedBookingSlots(bookings) {
+    const me = window.BookingAPI ? window.BookingAPI.currentUser().id : 'u-a';
+    const before = JSON.stringify(Array.from(acceptedBookingSlots.entries()));
+    acceptedBookingSlots.clear();
+    bookings
+      .filter((b) => b.status === 'accepted')
+      .forEach((b) => {
+        const other = b.sender.id === me ? b.target : b.sender;
+        const entry = {
+          label: b.title,
+          parties: [b.sender.id, b.target.id],
+          otherName: other.name || other.id
+        };
+        b.slots.forEach((s) => {
+          const key = `${s.date}|${s.time}`;
+          if (!acceptedBookingSlots.has(key)) acceptedBookingSlots.set(key, []);
+          acceptedBookingSlots.get(key).push(entry);
+        });
+      });
+    return before !== JSON.stringify(Array.from(acceptedBookingSlots.entries()));
+  }
+
+  let bookingSyncInFlight = null;
+
+  function syncBookings({ notifyNew = false } = {}) {
+    if (!window.BookingAPI) return Promise.resolve();
+    if (bookingSyncInFlight) return bookingSyncInFlight;
+    bookingSyncInFlight = Promise.all([
+      window.BookingAPI.listBookings('received'),
+      window.BookingAPI.listBookings('sent')
+    ])
+      .then(([received, sent]) => {
+        const newIncoming = [];
+        // 清單是新的在前；從舊到新 prepend，最新的才會在最上面
+        received.slice().reverse().forEach((b) => {
+          if (upsertBookingCard(b, 'received') && b.status === 'pending') newIncoming.push(b);
+        });
+        sent.slice().reverse().forEach((b) => upsertBookingCard(b, 'sent'));
+
+        if (rebuildAcceptedBookingSlots(received.concat(sent))) {
+          renderCalendar(currentTargetId, currentWeekOffset);
+        }
+        updatePendingBadges();
+        applyDrawerFilter();
+
+        if (notifyNew && window.ShijianUI) {
+          newIncoming.forEach((b) => {
+            window.ShijianUI.notifyInvite({
+              sender: b.sender.name,
+              subject: `想預約「${b.title}」`,
+              type: 'booking'
+            });
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn('[預約] 同步失敗：', err.message);
+      })
+      .finally(() => {
+        bookingSyncInFlight = null;
+      });
+    return bookingSyncInFlight;
+  }
+
+  // 審核成功後：更新行事曆並提示
+  function onBookingReviewed(booking) {
+    if (booking.status === 'accepted') {
+      syncBookings();
+      showToast({
+        title: '已接受預約',
+        message: `「${booking.title}」已加入雙方行事曆（共同預約）。`
+      });
+    } else {
+      showToast({
+        title: '已拒絕預約',
+        message: `已通知 ${booking.sender.name} 此時段無法赴約。`
+      });
+    }
   }
 
   // 預留對外 UI 通知 API（供組員 2／5 收到即時邀請推播時呼叫右下角 Toast）
@@ -2370,4 +2652,8 @@
   // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
   renderGroupMembersBar(currentTargetId);
   renderCalendar(currentTargetId, currentWeekOffset);
+
+  // [組員 2] 載入預約資料，之後每 30 秒同步一次（有人預約你時跳出右下角提醒）
+  syncBookings();
+  window.setInterval(() => syncBookings({ notifyNew: true }), BOOKING_POLL_MS);
 })();

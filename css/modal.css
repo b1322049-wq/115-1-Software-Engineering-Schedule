@@ -301,6 +301,13 @@ textarea.form-control {
   color: var(--status-accepted-text);
 }
 
+/* 送出失敗（例如時段衝突、後端錯誤）— 組員 2 */
+.booking-form__feedback.is-error {
+  display: block;
+  background-color: var(--status-rejected-bg);
+  color: var(--status-rejected-text);
+}
+
 /* 彈窗底部操作按鈕列 */
 .booking-modal__footer {
   padding: var(--space-4) var(--space-6);

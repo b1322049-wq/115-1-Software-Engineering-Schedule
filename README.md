@@ -54,7 +54,10 @@
 │   ├── modal.css           # 預約確認、新增好友、更名與群組邀請彈窗樣式
 │   ├── drawer.css          # 雙頁籤通知抽屜與審核卡片樣式
 │   └── responsive.css      # 1024px / 768px / 480px（含 375px）響應式斷點適配
+├── docs/
+│   └── 預約通知API規格.md   # 組員 2 → 組員 5 的預約／通知 API 串接說明
 └── js/
+    ├── booking-api.js      # 組員 2：預約／通知資料層（目前 mock，可切換為後端 API）
     └── ui-interactions.js  # 前端展示互動腳本（內含各組員 API 對接註解）
 ```
 
