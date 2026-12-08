@@ -1,4 +1,6 @@
 import unittest, tempfile, sqlite3
+# 【蔡勁宏｜後端整合】測試相容修正：原案例由張耘睿維護，只補連線明確關閉，避免 Windows 鎖住暫存 DB。
+from contextlib import closing
 from pathlib import Path
 from app import create_app
 
@@ -18,7 +20,8 @@ class AppTests(unittest.TestCase):
         with c.session_transaction() as s: data['csrf']=s['csrf']
         return c.post(path,data=data)
     def scalar(self,sql):
-        with sqlite3.connect(self.db) as db: return db.execute(sql).fetchone()[0]
+        # 【蔡勁宏｜後端整合】sqlite3 的 with 只處理交易，不會 close；closing 確保 tearDown 能刪除暫存檔。
+        with closing(sqlite3.connect(self.db)) as db: return db.execute(sql).fetchone()[0]
     def test_friend_accept_and_duplicate(self):
         self.post(self.a,'/invite',target=self.ids[1])
         self.post(self.b,'/invite',target=self.ids[0])

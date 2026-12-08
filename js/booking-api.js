@@ -4,20 +4,24 @@
    畫面（ui-interactions.js）只透過 window.BookingAPI 存取預約資料，
    不直接碰資料庫或 fetch。
 
-   ● 目前 USE_MOCK = true：資料存在瀏覽器 localStorage，重新整理後仍保留，
+   ● 靜態 index.html 使用 USE_MOCK = true：資料存在瀏覽器 localStorage，重新整理後仍保留，
      不需要後端就能完整操作「送出預約 → 對方接受／拒絕 → 行事曆標成共同預約」。
-   ● 後端（組員 5）完成後：把 USE_MOCK 改成 false，並確認 API_BASE，
-     畫面端程式完全不用改。API 規格見檔案最下方，或 docs/預約通知API規格.md。
+   ● /schedule 由組員 5 的 ShijianBackend adapter 啟用正式資料，處理 Session、CSRF、
+     data/error 格式與真實登入者；三條預約路徑保留。無需手動切換 mock 開關。
+     整合差異與驗收見 docs/backend/02-資料庫與API規格.md、06-前端整合操作與驗證.md。
 
    所有函式都回傳 Promise，失敗時 reject 一個 Error（message 為可顯示的中文訊息）。
    ========================================================================== */
+// 【蔡勁宏｜後端整合】修改範圍：正式／mock 模式切換、請求轉交與登入者讀取；原預約方法與 mock 實作由黃禾翊維護。
 (function () {
   'use strict';
 
-  const USE_MOCK = true;
+  // /schedule 由後端注入 adapter；直接開啟 index.html 維持原 mock。
+  // 【蔡勁宏｜後端整合】只有後端 /schedule 注入 adapter 時才使用真實 API；靜態展示不受影響。
+  const USE_MOCK = !window.ShijianBackend;
   const API_BASE = '/api';
 
-  // 目前登入者（mock 用；串接後由後端 session 決定，前端不需要傳）
+  // 靜態展示的登入者（支援開發者模式切換）；正式模式 currentUser() 從 adapter 取得，不把此 ID 傳給後端。
   let currentUserObj = { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' };
   const DEFAULT_USER = { id: 'u-a', name: 'A', handle: '@user_a', avatarClass: '' };
 
@@ -262,6 +266,8 @@
      真實 API 實作（組員 5 後端完成後啟用：USE_MOCK = false）
      ------------------------------------------------------------------------ */
   async function request(method, path, body) {
+    // 【蔡勁宏｜後端整合】由獨立 client.js 統一加 Session／CSRF、解包 data 及顯示 error.message，避免改動三條預約路徑。
+    if (window.ShijianBackend) return window.ShijianBackend.request(method, path, body);
     let res;
     try {
       res = await fetch(`${API_BASE}${path}`, {
@@ -311,7 +317,8 @@
   window.BookingAPI = {
     USE_MOCK,
     STATUS,
-    currentUser: () => clone(currentUserObj),
+    // 【蔡勁宏｜後端整合】正式登入者由 bootstrap 載入；靜態模式回傳目前模擬登入者（支援開發者模式切換）。
+    currentUser: () => clone(window.ShijianBackend ? window.ShijianBackend.user : currentUserObj),
     /** 取得預約清單；box：'received'（別人約我）或 'sent'（我約別人） */
     listBookings: (box) => impl.listBookings(box),
     /** 送出預約；payload 見 API 規格 */

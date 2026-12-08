@@ -1,0 +1,28 @@
+/* 【蔡勁宏｜後端新增】本檔僅由 /schedule 載入；原 css 不改。 */
+/* 【蔡勁宏｜後端整合】正式資料尚未就緒時隱藏示範內容，保留載入／錯誤訊息。 */
+html[data-mode="live"]:not([data-ready="true"]) .app-shell { visibility: hidden; }
+#liveStatus { padding: 16px; font: 16px/1.6 system-ui, sans-serif; }
+#liveStatus[hidden] { display: none; }
+/* 【蔡勁宏｜後端整合】正式表單錯誤、操作列與行程管理 dialog，沿用原主題色變數。 */
+.live-error { color: var(--color-danger, #e77); margin: 10px 0; white-space: pre-wrap; }
+.live-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.live-dialog { width: min(640px, 94vw); max-height: 85vh; overflow: auto; padding: 24px;
+  border: 1px solid var(--color-border); border-radius: 12px; color: var(--color-text-primary); background: var(--color-surface); }
+.live-dialog::backdrop { background: #0009; }
+.live-dialog label { display: block; margin: 12px 0 5px; }
+.live-dialog input { width: 100%; padding: 9px; font: inherit; }
+.live-dialog .live-event { padding: 12px 0; border-top: 1px solid #657080; }
+.live-dialog .live-actions { margin-top: 14px; }
+.live-dialog button { white-space: nowrap; }
+/* 【蔡勁宏｜後端整合】補充多人回覆摘要與真實名單空狀態，避免把個人回覆當成整體狀態。 */
+.live-participants { font-size: .85rem; line-height: 1.6; margin-top: 8px; }
+.sidebar-list .live-empty { padding: 12px; font-size: .85rem; opacity: .7; }
+/* 【蔡勁宏｜後端整合】新增按鈕在手機分行排列，讓側欄／通知仍可操作；只影響 live 頁面。 */
+@media (max-width: 768px) {
+  html[data-mode="live"] .app-header { height: auto; flex-shrink: 0; }
+  html[data-mode="live"] .app-header__inner { height: auto; flex-direction: column; align-items: stretch; padding: 8px 12px; gap: 8px; }
+  html[data-mode="live"] .app-header__context { width: 100%; }
+  html[data-mode="live"] .app-header__actions { flex-shrink: 1; flex-wrap: wrap; gap: 6px; }
+  html[data-mode="live"] .app-header__actions .btn { font-size: 12px; padding: 0 9px; }
+  html[data-mode="live"] .header-members { display: none !important; }
+}

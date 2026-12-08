@@ -1,5 +1,7 @@
 # 時監｜（115-1-Software-Engineering-Schedule）
 
+團隊文件先看 [docs 總入口](docs/README.md)：已區分主文件與追溯參考，並說明目前 SQLite 的位置、唯讀查閱方式與尚待完成的交付。
+
 115-1 軟體工程期末專題 — 一套讓使用者可依個人或群組空檔，直接在網頁上多選時段、發送預約邀請並即時同步審核結果的排程系統。
 
 ---
@@ -12,7 +14,7 @@
 | 組員 2 | 預約／通知功能                       | **已整合 Mock 資料層**：`js/booking-api.js`（`localStorage` 持久化、衝突檢查、30 秒輪詢同步）與後端 API 規格書  |
 | 組員 3 | ID 功能／個人與群組                  | **獨立原型已完成**：`id功能個人與群組b1443211/`（Python Flask + SQLite，含帳號登入、`SJ-` ID、好友與群組 CRUD） |
 | 組員 4 | 多選功能                             | 跨時段／跨週多選資料整理與送出串接（前端已先實作拖曳多選、跨週保留與連續時段自動合併）                          |
-| 組員 5 | 後端資料庫                           | 依 `docs/預約通知API規格.md` 與組員 3 SQLite 基底整合後端 API（完成後切換 `USE_MOCK = false` 即可無痛接通）     |
+| 組員 5 | 後端資料庫                           | **已完成共用後端與整合**：`backend/`（SQLite 行程／多人預約 API、正式 `/schedule` 對接與自動化測試）          |
 
 ---
 
@@ -74,6 +76,7 @@
 115-1-Software-Engineering-Schedule/
 ├── README.md
 ├── index.html                        # 主頁入口（類 Discord 雙欄骨架、行事曆、各類彈窗、開發者工具列與通知抽屜）
+├── backend/                          # 組員 5（蔡勁宏）：共用後端入口、SQLite 資料庫擴充、JSON API 與整合測試
 ├── css/
 │   ├── reset.css                     # 基礎樣式重置
 │   ├── variables.css                 # 亮／暗雙主題 CSS 變數、時段語意色與 z-index 層級
@@ -101,7 +104,11 @@
 
 ## 快速預覽
 
-### 前端主介面
+### 正式前後端整合啟動（Flask + SQLite `/schedule`）
+
+已完成 SQLite 行程／多人預約 API 與正式 `/schedule` 對接。從根目錄執行 `python -m backend`（或虛擬環境 `.\.venv-backend\Scripts\python.exe -m backend`），開啟 `http://127.0.0.1:5000` 註冊／登入，再點「開啟我的排程」。Python 測試、三帳號瀏覽器驗證與操作說明見 [前端整合操作與驗證](docs/backend/06-前端整合操作與驗證.md)，後端負責人的新增範圍與驗收見 [蔡勁宏個人階段驗收](docs/backend/07-蔡勁宏個人階段驗收.md)。
+
+### 前端靜態預覽（Mock 模式＋開發者模式）
 
 本專案前端為純原生 HTML5 + CSS3 + Vanilla JS，無須安裝建置工具即可檢視：
 

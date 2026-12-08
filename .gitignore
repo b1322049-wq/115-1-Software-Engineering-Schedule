@@ -1,0 +1,12 @@
+# 【蔡勁宏｜後端整合】排除環境、資料庫／金鑰與自動驗收產物，避免將個人資料提交給組員。
+**/.venv/
+**/.venv-backend/
+**/__pycache__/
+**/*.py[cod]
+**/instance/
+.pytest_cache/
+**/*.db
+**/*.db-*
+**/*.db.*.bak
+backend/test-artifacts/
+.browser-tests/
