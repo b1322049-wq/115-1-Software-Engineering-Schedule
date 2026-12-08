@@ -109,14 +109,13 @@
     return h * 60 + m;
   }
 
-  // 各對象獨立排程資料（群組部分不行時回傳 unavailable 成員陣列，直接顯示頭像）
+  // 各對象獨立排程資料（群組非共同預約之時段，由 getEffectiveSlotInfo 即時彙算各成員實際時間表）
   const MOCK_SCHEDULES = {
     'g-se-team': {
       mode: 'group',
       defaultSelected: ['2026-12-02|14:00', '2026-12-02|14:30'],
       getSlot(dayIdx, timeStr, weekOffset) {
         const mins = toMinutes(timeStr);
-        const shift = Math.abs(weekOffset);
         if (weekOffset === 0 && dayIdx === 0 && mins >= 600 && mins < 720) {
           return { state: 'booked', label: '專題進度開會', sub: '共同預約 · 5人' };
         }
@@ -126,18 +125,7 @@
         if (weekOffset === 1 && dayIdx === 2 && mins >= 840 && mins < 960) {
           return { state: 'booked', label: '下週整合驗收', sub: '共同預約 · 5人' };
         }
-        if (mins >= 720 && mins < 780 && dayIdx < 5) return { state: 'busy', label: '忙碌時段' };
-        if (mins < 540 || mins >= 1320) return { state: 'busy', label: '忙碌時段' };
-
-        const pattern = (dayIdx * 3 + Math.floor(mins / 60) + shift * 2) % 7;
-        if (pattern === 0) return { state: 'partial', unavailable: [MEMBERS.B, MEMBERS.D] };
-        if (pattern === 2) return { state: 'partial', unavailable: [MEMBERS.C] };
-        if (pattern === 4) return { state: 'partial', unavailable: [MEMBERS.E] };
-        if (pattern === 5 && mins < 720) return { state: 'partial', unavailable: [MEMBERS.B, MEMBERS.C, MEMBERS.E] };
-        if ((dayIdx === 0 && mins >= 540 && mins < 600) || (dayIdx === 4 && mins >= 900 && mins < 960)) {
-          return { state: 'busy', label: '忙碌時段' };
-        }
-        return { state: 'available', label: '全員可約' };
+        return null;
       }
     },
 
@@ -146,26 +134,18 @@
       defaultSelected: [],
       getSlot(dayIdx, timeStr, weekOffset) {
         const mins = toMinutes(timeStr);
-        const shift = Math.abs(weekOffset);
         if (dayIdx === 2 && mins >= 1140 && mins < 1260) {
           return { state: 'booked', label: '演算法刷題', sub: '共同預約 · 3人' };
         }
         if (dayIdx === 5 && mins >= 600 && mins < 720 && weekOffset % 2 === 0) {
           return { state: 'booked', label: '週六讀書會', sub: '共同預約 · 3人' };
         }
-        if (dayIdx < 5 && mins < 1080) {
-          const p = (dayIdx + Math.floor(mins / 60) + shift) % 3;
-          if (p === 0) return { state: 'partial', unavailable: [MEMBERS.C] };
-          if (p === 1) return { state: 'partial', unavailable: [MEMBERS.B] };
-          return { state: 'busy', label: '忙碌時段' };
-        }
-        if (mins >= 1380) return { state: 'busy', label: '忙碌時段' };
-        return { state: 'available', label: '全員可約' };
+        return null;
       }
     },
 
-    self: {
-      mode: 'self',
+    'u-a': {
+      mode: 'person',
       defaultSelected: [],
       getSlot(dayIdx, timeStr, weekOffset) {
         const mins = toMinutes(timeStr);
@@ -181,6 +161,15 @@
           return { state: 'busy', label: '必修課程' };
         }
         return { state: 'available', label: '目前有空' };
+      }
+    },
+
+    self: {
+      mode: 'self',
+      defaultSelected: [],
+      getSlot(dayIdx, timeStr, weekOffset) {
+        const baseSchedule = MOCK_SCHEDULES[currentUserId] || MOCK_SCHEDULES['u-a'];
+        return baseSchedule.getSlot(dayIdx, timeStr, weekOffset);
       }
     },
 
@@ -231,6 +220,19 @@
         if (dayIdx === 5 && mins >= 840 && mins < 1080) return { state: 'available', label: '可預約' };
         return { state: 'busy', label: '忙碌時段' };
       }
+    },
+
+    'u-e': {
+      mode: 'person',
+      defaultSelected: [],
+      getSlot(dayIdx, timeStr, weekOffset) {
+        const mins = toMinutes(timeStr);
+        if (mins < 540 || mins >= 1350) return { state: 'busy', label: '忙碌時段' };
+        if (dayIdx < 5 && mins >= 720 && mins < 780) return { state: 'busy', label: '忙碌時段' };
+        if ((dayIdx === 0 || dayIdx === 3) && mins >= 900 && mins < 1080) return { state: 'busy', label: '忙碌時段' };
+        if (weekOffset % 2 === 1 && dayIdx === 4 && mins >= 600 && mins < 720) return { state: 'busy', label: '忙碌時段' };
+        return { state: 'available', label: '可預約' };
+      }
     }
   };
 
@@ -248,32 +250,67 @@
     };
   }
 
+  let currentUserId = 'u-a';
   let currentTargetId = 'g-se-team';
   let currentWeekOffset = 0;
   let isFilterAllAvailable = false;
+  let isDevMode = false;
   // 以 "YYYY-MM-DD|HH:MM" 保存選取狀態，支援跨週（本週／下週／下下週）保留多選
   const selectedSlotKeys = new Set(['2026-12-02|14:00', '2026-12-02|14:30']);
-  // 「我的時間表」手動覆寫與個人詳細事項："YYYY-MM-DD|HH:MM" -> { state: 'busy'|'available', label?, note?, custom? }
-  const SELF_SCHEDULE_STORAGE_KEY = 'shijian.selfSchedule.v1';
-  const selfSlotOverrides = new Map();
+  // 依使用者 ID 分開保存手動覆寫與個人詳細事項：userId -> Map<"YYYY-MM-DD|HH:MM", overrideObj>
+  const LEGACY_SELF_STORAGE_KEY = 'shijian.selfSchedule.v1';
+  const USER_SCHEDULE_STORAGE_KEY = 'shijian.userSchedules.v1';
+  const userSlotOverrides = new Map();
+
+  function getUserOverridesMap(userId) {
+    const uid = userId || currentUserId;
+    if (!userSlotOverrides.has(uid)) {
+      userSlotOverrides.set(uid, new Map());
+    }
+    return userSlotOverrides.get(uid);
+  }
+
+  function normalizeOverrideEntry(val) {
+    if (typeof val === 'string') {
+      return { state: val, label: val === 'busy' ? '個人忙碌' : '目前有空', note: '', custom: false };
+    }
+    if (val && (val.state === 'busy' || val.state === 'available')) {
+      return {
+        state: val.state,
+        label: val.label || (val.state === 'busy' ? '個人忙碌' : '目前有空'),
+        note: val.note || '',
+        custom: Boolean(val.custom)
+      };
+    }
+    return null;
+  }
 
   function loadSelfSlotOverrides() {
     try {
-      const raw = window.localStorage.getItem(SELF_SCHEDULE_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return;
-      Object.entries(parsed).forEach(([key, val]) => {
-        if (typeof val === 'string') {
-          selfSlotOverrides.set(key, { state: val, label: val === 'busy' ? '個人忙碌' : '目前有空', note: '', custom: false });
-        } else if (val && (val.state === 'busy' || val.state === 'available')) {
-          selfSlotOverrides.set(key, {
-            state: val.state,
-            label: val.label || (val.state === 'busy' ? '個人忙碌' : '目前有空'),
-            note: val.note || '',
-            custom: Boolean(val.custom)
+      const raw = window.localStorage.getItem(USER_SCHEDULE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          Object.entries(parsed).forEach(([uid, entries]) => {
+            if (!entries || typeof entries !== 'object') return;
+            const map = getUserOverridesMap(uid);
+            Object.entries(entries).forEach(([key, val]) => {
+              const norm = normalizeOverrideEntry(val);
+              if (norm) map.set(key, norm);
+            });
           });
+          return;
         }
+      }
+      // 向下相容舊版 shijian.selfSchedule.v1（自動遷移至 u-a）
+      const legacy = window.localStorage.getItem(LEGACY_SELF_STORAGE_KEY);
+      if (!legacy) return;
+      const parsedLegacy = JSON.parse(legacy);
+      if (!parsedLegacy || typeof parsedLegacy !== 'object') return;
+      const mapA = getUserOverridesMap('u-a');
+      Object.entries(parsedLegacy).forEach(([key, val]) => {
+        const norm = normalizeOverrideEntry(val);
+        if (norm) mapA.set(key, norm);
       });
     } catch (err) {
       /* 無痕模式或格式異常時忽略 */
@@ -282,11 +319,15 @@
 
   function saveSelfSlotOverrides() {
     try {
-      const obj = {};
-      selfSlotOverrides.forEach((val, key) => {
-        obj[key] = val;
+      const payload = {};
+      userSlotOverrides.forEach((map, uid) => {
+        const entries = {};
+        map.forEach((val, key) => {
+          entries[key] = val;
+        });
+        payload[uid] = entries;
       });
-      window.localStorage.setItem(SELF_SCHEDULE_STORAGE_KEY, JSON.stringify(obj));
+      window.localStorage.setItem(USER_SCHEDULE_STORAGE_KEY, JSON.stringify(payload));
     } catch (err) {
       /* 忽略儲存空間限制 */
     }
@@ -599,53 +640,87 @@
     });
   }
 
-  function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
-    const schedule = MOCK_SCHEDULES[targetId] || MOCK_SCHEDULES['u-b'];
-    const base = schedule.getSlot(dayIdx, timeStr, weekOffset);
+  function getMemberEffectiveSlot(memberId, dayIdx, timeStr, weekOffset, dateIso, viewAsSelf) {
+    const schedule = MOCK_SCHEDULES[memberId] || MOCK_SCHEDULES['u-b'];
+    const base = schedule.getSlot(dayIdx, timeStr, weekOffset) || { state: 'available', label: '可預約' };
     const key = `${dateIso}|${timeStr}`;
-    const selfOverride = selfSlotOverrides.get(key);
 
     // [組員 2] 已被接受的預約 → 顯示為共同預約（原本排程已是 booked 的格子不覆蓋）
     if (base.state !== 'booked') {
-      const bookedByRequest = getAcceptedBookingSlot(targetId, key);
+      const bookedByRequest = getAcceptedBookingSlot(viewAsSelf ? 'self' : memberId, key);
       if (bookedByRequest) return bookedByRequest;
     }
 
-    if (targetId === 'self') {
-      if (base.state !== 'booked' && selfOverride) {
-        if (isSelfOverrideBusy(selfOverride)) {
+    const override = getUserOverridesMap(memberId).get(key);
+    if (base.state !== 'booked' && override) {
+      if (isSelfOverrideBusy(override)) {
+        if (viewAsSelf) {
           return {
             state: 'busy',
-            label: selfOverride.label || '個人忙碌',
-            sub: selfOverride.note || '',
-            custom: Boolean(selfOverride.custom),
+            label: override.label || '個人忙碌',
+            sub: override.note || '',
+            custom: Boolean(override.custom),
             manualOverride: true
           };
         }
-        return { state: 'available', label: '目前有空', manualOverride: true };
+        return { state: 'busy', label: '忙碌時段' };
       }
+      return {
+        state: 'available',
+        label: viewAsSelf ? '目前有空' : '可預約',
+        manualOverride: true
+      };
+    }
+
+    if (viewAsSelf) {
+      if (base.state === 'available') return { ...base, label: '目前有空' };
+      if (base.state === 'busy' && base.label === '忙碌時段') return { ...base, label: '個人忙碌' };
       return base;
     }
 
-    // 群組視圖：即時連動使用者 A 在「我的時間表」手動標記的忙碌／個人行程狀態
-    if (schedule.mode === 'group' && isSelfOverrideBusy(selfOverride) && base.state !== 'booked') {
-      const members = GROUP_MEMBERS[targetId] || [];
-      const includesSelf = members.some((m) => m.id === 'u-a');
-      if (includesSelf) {
-        if (base.state === 'available') {
-          return { state: 'partial', unavailable: [MEMBERS.A] };
-        }
-        if (base.state === 'partial' && Array.isArray(base.unavailable)) {
-          const alreadyListed = base.unavailable.some((m) => m.id === 'u-a');
-          return {
-            state: 'partial',
-            unavailable: alreadyListed ? base.unavailable : [MEMBERS.A, ...base.unavailable]
-          };
-        }
-      }
+    if (base.state === 'available') return { state: 'available', label: '可預約' };
+    if (base.state === 'busy') return { state: 'busy', label: '忙碌時段' };
+    return base;
+  }
+
+  function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
+    const key = `${dateIso}|${timeStr}`;
+
+    if (targetId === 'self') {
+      return getMemberEffectiveSlot(currentUserId, dayIdx, timeStr, weekOffset, dateIso, true);
     }
 
-    return base;
+    const schedule = MOCK_SCHEDULES[targetId] || MOCK_SCHEDULES['u-b'];
+
+    if (schedule.mode === 'group') {
+      const base = schedule.getSlot(dayIdx, timeStr, weekOffset);
+      if (base && base.state === 'booked') return base;
+
+      const bookedByRequest = getAcceptedBookingSlot(targetId, key);
+      if (bookedByRequest) return bookedByRequest;
+
+      // 單一資料來源：即時彙算群組內每位成員的實際有效狀態，確保與個人頁 100% 一致
+      const members = GROUP_MEMBERS[targetId] || [];
+      if (members.length === 0) return { state: 'available', label: '全員可約' };
+
+      const unavailable = [];
+      members.forEach((member) => {
+        const mSlot = getMemberEffectiveSlot(member.id, dayIdx, timeStr, weekOffset, dateIso, false);
+        if (mSlot.state !== 'available') {
+          unavailable.push(member);
+        }
+      });
+
+      if (unavailable.length === 0) {
+        return { state: 'available', label: '全員可約' };
+      }
+      if (unavailable.length === members.length) {
+        return { state: 'busy', label: '忙碌時段' };
+      }
+      return { state: 'partial', unavailable };
+    }
+
+    return getMemberEffectiveSlot(targetId, dayIdx, timeStr, weekOffset, dateIso, false);
   }
 
   function buildSlotMeta(targetId, scheduleMode, day, timeStr, info, isSelected, customEndTime, spanCount) {
@@ -833,8 +908,9 @@
       slot.classList.contains('slot-self-event') ||
       parseInt(slot.dataset.span || '1', 10) > 1;
 
+    const overridesMap = getUserOverridesMap(currentUserId);
     keys.forEach((key) => {
-      selfSlotOverrides.set(key, {
+      overridesMap.set(key, {
         state: nextState,
         label: nextState === 'busy' ? '個人忙碌' : '目前有空',
         note: '',
@@ -1202,8 +1278,9 @@
     let prefillTitle = '';
     let prefillNote = '';
     let hasBusy = false;
+    const overridesMap = getUserOverridesMap(currentUserId);
     activeSelfEventKeys.forEach((key) => {
-      const ov = selfSlotOverrides.get(key);
+      const ov = overridesMap.get(key);
       if (isSelfOverrideBusy(ov)) {
         hasBusy = true;
         if (ov.custom && !prefillTitle) {
@@ -1245,8 +1322,9 @@
 
   if (clearSelfEventBtn) {
     clearSelfEventBtn.addEventListener('click', () => {
+      const overridesMap = getUserOverridesMap(currentUserId);
       activeSelfEventKeys.forEach((key) => {
-        selfSlotOverrides.set(key, {
+        overridesMap.set(key, {
           state: 'available',
           label: '目前有空',
           note: '',
@@ -1278,8 +1356,9 @@
       }
       if (titleField) titleField.classList.remove('is-invalid');
 
+      const overridesMap = getUserOverridesMap(currentUserId);
       activeSelfEventKeys.forEach((key) => {
-        selfSlotOverrides.set(key, {
+        overridesMap.set(key, {
           state: 'busy',
           label: titleVal,
           note: noteVal,
@@ -2600,6 +2679,8 @@
     if (event.key !== 'Escape') return;
     if (sidebarContextMenu && sidebarContextMenu.classList.contains('is-open')) {
       closeContextMenu();
+    } else if (devUserSwitcher && !devUserSwitcher.hidden) {
+      devUserSwitcher.hidden = true;
     } else if (selfEventModal && selfEventModal.classList.contains('is-open')) {
       closeSelfEventModal();
     } else if (groupInviteModal && groupInviteModal.classList.contains('is-open')) {
@@ -3014,10 +3095,260 @@
     }
   };
 
+  /* ------------------------------------------------------------------------
+     8. 開發者模式：一鍵觸發組員 Demo 指令與左下角切換操作身分（A / B / C / D / E）
+     ------------------------------------------------------------------------ */
+  const devModeToggleBtn = document.getElementById('devModeToggleBtn');
+  const devToolbar = document.getElementById('devToolbar');
+  const devSimIncomingBtn = document.getElementById('devSimIncomingBtn');
+  const devSimAcceptBtn = document.getElementById('devSimAcceptBtn');
+  const devSimRejectBtn = document.getElementById('devSimRejectBtn');
+  const devResetDemoBtn = document.getElementById('devResetDemoBtn');
+  const currentUserCard = document.getElementById('currentUserCard');
+  const currentUserAvatar = document.getElementById('currentUserAvatar');
+  const currentUserName = document.getElementById('currentUserName');
+  const currentUserHandle = document.getElementById('currentUserHandle');
+  const devSwitchTag = document.getElementById('devSwitchTag');
+  const devUserSwitcher = document.getElementById('devUserSwitcher');
+
+  const CORE_USERS = [MEMBERS.A, MEMBERS.B, MEMBERS.C, MEMBERS.D, MEMBERS.E];
+  const DEMO_INCOMING_SAMPLES = [
+    { title: '臨時專題進度確認', date: '2026-12-04', time: '19:00' },
+    { title: '期末簡報對稿討論', date: '2026-12-03', time: '16:00' },
+    { title: '前後端 API 串接測試', date: '2026-12-05', time: '10:30' },
+    { title: '介面互動體驗走查', date: '2026-12-06', time: '15:00' }
+  ];
+  let demoIncomingSeq = 0;
+
+  function clearBookingCardsInDrawer() {
+    ['tabPanelReceived', 'tabPanelSent'].forEach((panelId) => {
+      const panel = document.getElementById(panelId);
+      if (!panel) return;
+      panel.querySelectorAll('.request-card[data-request-type="booking"]').forEach((c) => c.remove());
+    });
+  }
+
+  function syncFriendListForActiveUser() {
+    const friendListEl = document.getElementById('friendList');
+    if (!friendListEl) return;
+
+    // 確保除了目前操作者外，其餘核心成員皆列於左側好友清單，並隱藏自己
+    CORE_USERS.forEach((member) => {
+      let btn = friendListEl.querySelector(`.sidebar-item[data-target-id="${member.id}"]`);
+      if (member.id === currentUserId) {
+        if (btn && btn.closest('li')) {
+          btn.closest('li').hidden = true;
+        }
+        return;
+      }
+      if (!btn) {
+        const li = document.createElement('li');
+        const avatarCls = member.avatarClass ? ` ${member.avatarClass}` : '';
+        li.innerHTML = `
+          <button
+            type="button"
+            class="sidebar-item"
+            data-view-type="person"
+            data-target-id="${member.id}"
+            data-target-name="${member.name}"
+            data-target-meta="個人時間表 · ${member.handle}"
+          >
+            <span class="avatar${avatarCls}" aria-hidden="true">${member.name}</span>
+            <span class="sidebar-item__info">
+              <span class="sidebar-item__name">${member.name}</span>
+              <span class="sidebar-item__sub">${member.handle}</span>
+            </span>
+          </button>
+        `;
+        friendListEl.appendChild(li);
+      } else if (btn.closest('li')) {
+        btn.closest('li').hidden = false;
+      }
+    });
+  }
+
+  function renderDevUserSwitcher() {
+    if (!devUserSwitcher) return;
+    devUserSwitcher.innerHTML = '<div class="dev-user-switcher__title">選擇模擬操作身分</div>';
+    CORE_USERS.forEach((member) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dev-user-switcher__item${member.id === currentUserId ? ' is-current' : ''}`;
+      btn.setAttribute('role', 'menuitem');
+      const avatarCls = member.avatarClass ? ` ${member.avatarClass}` : '';
+      btn.innerHTML = `
+        <span class="avatar${avatarCls}" aria-hidden="true">${member.name}</span>
+        <span>${member.name}${member.id === currentUserId ? '（目前）' : ''}</span>
+        <span class="dev-user-switcher__handle">${member.handle}</span>
+      `;
+      btn.addEventListener('click', () => {
+        switchActiveUser(member.id);
+      });
+      devUserSwitcher.appendChild(btn);
+    });
+  }
+
+  function switchActiveUser(userId) {
+    const member = CORE_USERS.find((m) => m.id === userId) || MEMBERS.A;
+    currentUserId = member.id;
+
+    if (currentUserCard) currentUserCard.dataset.userId = member.id;
+    if (currentUserAvatar) {
+      currentUserAvatar.className = `avatar${member.avatarClass ? ` ${member.avatarClass}` : ''}`;
+      currentUserAvatar.textContent = member.name;
+    }
+    if (currentUserName) currentUserName.textContent = member.name;
+    if (currentUserHandle) currentUserHandle.textContent = member.handle;
+
+    if (window.BookingAPI && window.BookingAPI.demo && typeof window.BookingAPI.demo.setCurrentUser === 'function') {
+      window.BookingAPI.demo.setCurrentUser(member);
+    }
+
+    syncFriendListForActiveUser();
+    renderDevUserSwitcher();
+    if (devUserSwitcher) devUserSwitcher.hidden = true;
+
+    // 若目前正好檢視剛切換成為的對象，自動切到「我的時間表」避免自己約自己
+    if (currentTargetId === member.id) {
+      const selfBtn = document.querySelector('.sidebar-item[data-target-id="self"]');
+      if (selfBtn) {
+        selfBtn.click();
+      } else {
+        currentTargetId = 'self';
+        renderCalendar(currentTargetId, currentWeekOffset);
+      }
+    } else {
+      renderCalendar(currentTargetId, currentWeekOffset);
+    }
+
+    clearBookingCardsInDrawer();
+    syncBookings();
+
+    showToast({
+      title: '已切換模擬身分',
+      message: `目前操作者：${member.name}（${member.handle}），我的時間表與通知已同步更新。`
+    });
+  }
+
+  function setDevMode(active) {
+    isDevMode = Boolean(active);
+    if (devModeToggleBtn) {
+      devModeToggleBtn.classList.toggle('is-active', isDevMode);
+      devModeToggleBtn.setAttribute('aria-pressed', String(isDevMode));
+    }
+    if (devToolbar) devToolbar.hidden = !isDevMode;
+    if (devSwitchTag) devSwitchTag.hidden = !isDevMode;
+    if (currentUserCard) currentUserCard.classList.toggle('is-dev-clickable', isDevMode);
+    if (!isDevMode && devUserSwitcher) {
+      devUserSwitcher.hidden = true;
+    }
+    if (isDevMode) {
+      renderDevUserSwitcher();
+    }
+  }
+
+  if (devModeToggleBtn) {
+    devModeToggleBtn.addEventListener('click', () => {
+      setDevMode(!isDevMode);
+      showToast({
+        title: isDevMode ? '已開啟開發者模式' : '已關閉開發者模式',
+        message: isDevMode
+          ? '可使用上方 Demo 工具列模擬預約事件，或點擊左下角切換操作身分。'
+          : '已恢復一般使用者介面。'
+      });
+    });
+  }
+
+  if (currentUserCard) {
+    currentUserCard.addEventListener('click', (event) => {
+      if (!isDevMode) return;
+      event.stopPropagation();
+      if (!devUserSwitcher) return;
+      renderDevUserSwitcher();
+      devUserSwitcher.hidden = !devUserSwitcher.hidden;
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    if (
+      devUserSwitcher &&
+      !devUserSwitcher.hidden &&
+      !devUserSwitcher.contains(event.target) &&
+      !(currentUserCard && currentUserCard.contains(event.target))
+    ) {
+      devUserSwitcher.hidden = true;
+    }
+  });
+
+  if (devSimIncomingBtn) {
+    devSimIncomingBtn.addEventListener('click', () => {
+      if (!window.BookingAPI || !window.BookingAPI.demo) {
+        showToast({ title: '無法觸發 Demo', message: '目前非 Mock 模式，無法模擬預約。' });
+        return;
+      }
+      const sample = DEMO_INCOMING_SAMPLES[demoIncomingSeq % DEMO_INCOMING_SAMPLES.length];
+      demoIncomingSeq += 1;
+      window.BookingAPI.demo.simulateIncoming(sample);
+      syncBookings({ notifyNew: true });
+    });
+  }
+
+  function triggerDevReply(action) {
+    if (!window.BookingAPI || !window.BookingAPI.demo) {
+      showToast({ title: '無法觸發 Demo', message: '目前非 Mock 模式，無法模擬對方回覆。' });
+      return;
+    }
+    window.BookingAPI.listBookings('sent').then((sentList) => {
+      const pending = sentList.find((b) => b.status === 'pending');
+      if (!pending) {
+        showToast({
+          title: '尚無待確認的發出預約',
+          message: '請先在行事曆選取時段送出一筆預約，再點此模擬對方回覆。'
+        });
+        return;
+      }
+      window.BookingAPI.demo.simulateReply(pending.id, action);
+      syncBookings().then(() => {
+        showToast({
+          title: action === 'accept' ? '已模擬對方接受預約' : '已模擬對方拒絕預約',
+          message:
+            action === 'accept'
+              ? `對方已接受「${pending.title}」，已加入雙方行事曆並移至「已處理」。`
+              : `對方已拒絕「${pending.title}」，狀態已更新並移至「已處理」。`
+        });
+      });
+    });
+  }
+
+  if (devSimAcceptBtn) {
+    devSimAcceptBtn.addEventListener('click', () => triggerDevReply('accept'));
+  }
+
+  if (devSimRejectBtn) {
+    devSimRejectBtn.addEventListener('click', () => triggerDevReply('reject'));
+  }
+
+  if (devResetDemoBtn) {
+    devResetDemoBtn.addEventListener('click', () => {
+      if (window.BookingAPI && window.BookingAPI.demo) {
+        window.BookingAPI.demo.reset();
+      }
+      clearBookingCardsInDrawer();
+      syncBookings().then(() => {
+        renderCalendar(currentTargetId, currentWeekOffset);
+        showToast({
+          title: '已重置 Demo 資料',
+          message: '預約資料已回復至初始示範狀態。'
+        });
+      });
+    });
+  }
+
   // 每分鐘自動更新今日當前時間線位置
   window.setInterval(updateCurrentTimeLine, 60000);
 
-  // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆，並套用通知預設「待處理」篩選
+  // 初次載入：同步好友清單、渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆，並套用通知預設「待處理」篩選
+  syncFriendListForActiveUser();
   renderGroupMembersBar(currentTargetId);
   renderCalendar(currentTargetId, currentWeekOffset);
   applyDrawerFilter();
