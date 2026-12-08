@@ -1,4 +1,5 @@
 import unittest, tempfile, sqlite3
+from contextlib import closing
 from pathlib import Path
 from app import create_app
 
@@ -18,7 +19,7 @@ class AppTests(unittest.TestCase):
         with c.session_transaction() as s: data['csrf']=s['csrf']
         return c.post(path,data=data)
     def scalar(self,sql):
-        with sqlite3.connect(self.db) as db: return db.execute(sql).fetchone()[0]
+        with closing(sqlite3.connect(self.db)) as db: return db.execute(sql).fetchone()[0]
     def test_friend_accept_and_duplicate(self):
         self.post(self.a,'/invite',target=self.ids[1])
         self.post(self.b,'/invite',target=self.ids[0])

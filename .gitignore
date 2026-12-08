@@ -1,0 +1,9 @@
+**/.venv/
+**/.venv-backend/
+**/__pycache__/
+**/*.py[cod]
+**/instance/
+.pytest_cache/
+**/*.db
+**/*.db-*
+**/*.db.*.bak

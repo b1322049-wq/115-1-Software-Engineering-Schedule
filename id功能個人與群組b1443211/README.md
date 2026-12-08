@@ -53,7 +53,7 @@ python3 -m venv .venv
 ## 目前範圍
 
 Google 登入尚未實作，需要設定 OAuth 憑證與回呼網址。Email 在這版只是本機登入名稱，沒有驗證信或寄信功能。
-尚未包含組員負責的行事曆、預約、共同空閒時間查詢。
+後端整合分支已加入蔡勁宏的個人行程、預約與參與者回覆、授權忙碌區間 JSON API；原有排程 UI 尚未串接，仍使用 mock。執行方式與實際進度見 [後端執行與進度](../docs/backend/04-後端執行與進度.md)。
 尚未實作忘記密碼、登入速率限制、轉移群組擁有者或正式部署；目前僅監聽本機位址，供開發展示。
 沒有登入 GitHub，也沒有自動推送程式。
 
@@ -62,6 +62,9 @@ Google 登入尚未實作，需要設定 OAuth 憑證與回呼網址。Email 在
 - app.py：資料表與伺服器功能。
 - templates/：網頁畫面。
 - test_app.py：功能與權限測試。
+- backend_api.py：共用 Session 的 JSON API（蔡勁宏）。
+- backend_db.py：版本化 schema、既有資料檢查與新增資料表（蔡勁宏）。
+- test_backend.py：API、持久化、交易、併發與遷移測試。
 - requirements.txt：安裝套件清單。
 - start.bat：Windows 啟動程式。
 - instance/：首次執行自動產生，內含資料庫與登入簽章金鑰，勿上傳 GitHub。
@@ -80,7 +83,7 @@ Google 登入尚未實作，需要設定 OAuth 憑證與回呼網址。Email 在
 
 ## 與組員整合
 
-這版使用伺服器產生 HTML，尚未提供 JSON API。可先讓組員確認畫面與流程，再依共同架構拆出 API。
+原有畫面繼續使用伺服器產生 HTML；整合分支另提供 `/api` JSON 介面，沿用同一份 users、好友、群組與登入 Session。預約三條路徑保留，但成功回應使用 `data`、錯誤使用 `error.code/message`，前端資料層需配合解包與 CSRF header。尚未關閉 `js/booking-api.js` 的 mock。
 Google 登入後續應驗證服務端回傳憑證，將 Google 的穩定帳號識別碼對應到本機使用者，不能只相信前端傳來的 Email。
 
 Flask 文件：https://flask.palletsprojects.com/en/stable/quickstart/

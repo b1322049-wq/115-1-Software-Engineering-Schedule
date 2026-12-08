@@ -1,6 +1,6 @@
 # 時監：資料庫與 API 規格
 
-版本：0.1｜日期：2026-12-08｜狀態：實作提案，尚無本文件所列的新 API 或 schema 變更。
+版本：0.2｜日期：2026-12-08｜狀態：本文件的 JSON API 與 v1 schema 已實作；第 6 節前端修改清單尚未執行。執行與驗證結果見 [進度文件](04-後端執行與進度.md)。
 
 責任與差異見 [後端整合規格](01-後端整合規格.md)，驗收見 [測試文件](03-測試與驗收文件.md)。本文件採用 P01～P10 基線；與既有預約規格不同之處需共同對齊。
 
@@ -19,7 +19,7 @@
 - 新安裝建立最新版 schema；舊 DB 先備份，用 `PRAGMA user_version` 逐版遷移。`CREATE TABLE IF NOT EXISTS` 本身不能增加既有欄位或約束。
 - 啟動前可由 `SHIJIAN_DATA` 指定資料目錄；測試、展示、平常開發不得共用 DB。不在 Git 保存 DB／key。
 - 對外 JSON 的 ID 一律字串。users 使用原 `SJ-...`；群組／預約／行程的整數主鍵在 API 序列化為字串。服務端驗證整數 ID，不接受示範 `g-se-team`。
-- 輸入事件時間為帶 `+08:00` 的 ISO 8601，統一轉 UTC 後儲存，輸出採 UTC `Z`。台灣日曆／slots 使用 `Asia/Taipei` 解讀；不得用伺服器當地時區猜測。
+- 輸入事件時間為帶時區的 ISO 8601（可用 `+08:00` 或 UTC `Z`），統一轉 UTC 後儲存，輸出採 UTC `Z`，精度固定毫秒。台灣日曆／slots 使用 `Asia/Taipei`（UTC+08:00）解讀；不得用伺服器當地時區猜測。支援輸入年份 1900～9998，超界回 400，避免日期換算溢位。
 - 時間區間採 `[startAt,endAt)`；相鄰不重疊；交集判斷為 `a.start < b.end AND b.start < a.end`。
 - events 起訖必須同為半小時邊界、秒為零、`startAt < endAt`，且在同一台灣日曆日 08:00～隔日 00:00 範圍；跨日拆成多筆。午夜結束以隔日 00:00 表示。
 - slots 是台灣日曆日 `YYYY-MM-DD`＋`HH:00/HH:30`，僅 08:00～23:30；一格 30 分鐘。驗證真實日期，不僅檢查正則。
@@ -60,7 +60,7 @@ erDiagram
 
 ## 3. 資料字典與約束
 
-以下是目標 schema 的規格，不是已執行的 migration。`NOT NULL` 等缺少於既有 schema 的限制需遷移前檢查舊資料，不能直接假設已存在。
+以下是 v1 schema 的資料規則。新表使用欄位約束；既有 users/friends/teams/members/invites 不重建，缺少的必填／合法值／名稱長度限制透過 BEFORE INSERT/UPDATE triggers 執行，並在遷移前檢查舊資料。SQLite table_info 的舊欄位 notnull 標記因此不會改變，但非法寫入會被拒絕。擁有者必須在 members 的跨表規則由服務維持並於遷移前檢查。
 
 | 表 | 欄位與鍵 | 限制與用途 |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ erDiagram
 - 刪組時，同交易：將該組 pending 預約轉 rejected、保留回覆原紀錄與參與者、將 target_team 設 NULL，再刪組；members／該組 invites cascade。
 - 群組刪除是生命週期取消例外，應以回應 `resolutionReason: group_deleted` 區別參與者拒絕；為保存此原因，bookings 另加可空 `resolution_reason TEXT`（值僅 group_deleted）。已 accepted/rejected 的歷史預約不重算，名稱快照保留。
 - 移除群組成員、解除好友不回溯刪除既有預約；舊預約依固定參與者授權，新預約按最新好友／成員驗證。
-- 遷移前備份；檢查重複 Email、無效外鍵、owner 不在 members 等問題，有問題先報告並修正，不靜默丟資料。必要時以建新表／複製／換表方式加入約束；完成後 foreign_key_check 並更新版本。
+- 有既有使用者的 v0 DB 在遷移前以 SQLite backup API 建立 `原檔名.before-v1-隨機值.bak`；保留備份、勿提交。檢查無效外鍵、必填／合法值、owner 不在 members 等問題，有問題停止，不靜默丟資料。新表、triggers、subject 欄位與版本號在同一交易加入；既有 Email 的唯一性沿用原 unique constraint。
 - 不提供刪預約 API；不從 localStorage 自動匯入 mock 假帳號。展示資料用真實註冊帳號建立。
 
 ## 4. 身分、CSRF 與 JSON 契約（D02／D06）
@@ -136,7 +136,7 @@ erDiagram
 
 User：`{id,name,handle,avatarClass}`，handle 由 id 生成，avatarClass 暫為空字串。只有本人回應另含 email；不回傳 password 或 account_subject。
 
-D02 的 Google subject 重送沿用同一 user 是後續 Google 登入服務的規則；目前 register 的重複 Email 不能直接當成同一人登入，必須驗證密碼。沒有完成 Google 服務端憑證驗證，就不能把 U03 標成通過。
+D02 的 Google subject 重送沿用同一 user 是帳號模組後續 Google 登入服務的規則；目前 register 的重複 Email 不能直接當成同一人登入，必須驗證密碼。使用者已同意本階段保留而不開發 Google；U03 記錄為外部整合保留，不能假稱已驗證。
 
 ### 5.2 個人行程（D03）
 
@@ -267,7 +267,7 @@ Booking 回應：
 
 ## 7. 待落實與風險
 
-- Google 身分驗證仍未實作；新增可空 account_subject 不等於完成 OAuth。
-- schema 遷移、群組刪除例外、CSRF 及 API body 上限皆是提案，需要實作與測試。
+- Google 身分驗證仍未實作，依使用者確認保留給帳號模組；新增可空 account_subject 不等於完成 OAuth。
+- schema 遷移、群組刪除例外、CSRF 及 API body 上限已納入實作及自動化測試；仍需與組員介面共同驗收。
 - 多筆建立預約 POST 的重送目前會產生不同 pending 預約；回覆冪等不等於建立冪等。前端需送出期間停用按鈕；若要保證網路重試不重複，另加 Idempotency-Key 設計及測試，不能宣稱目前具備。
 - 現有頁面長按排序、好友備註等展示功能未在此加入資料表；保留時必須說明是否持久化。
