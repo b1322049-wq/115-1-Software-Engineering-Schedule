@@ -17,6 +17,8 @@ html[data-mode="live"]:not([data-ready="true"]) .app-shell { visibility: hidden;
 /* 【蔡勁宏｜後端整合】補充多人回覆摘要與真實名單空狀態，避免把個人回覆當成整體狀態。 */
 .live-participants { font-size: .85rem; line-height: 1.6; margin-top: 8px; }
 .sidebar-list .live-empty { padding: 12px; font-size: .85rem; opacity: .7; }
+/* 【蔡勁宏｜衝突整合】主分支按鈕／欄位的 display 規則不可蓋過正式頁的 hidden，避免 Demo 工具或停用備註仍顯示。 */
+html[data-mode="live"] [hidden] { display: none !important; }
 /* 【蔡勁宏｜後端整合】新增按鈕在手機分行排列，讓側欄／通知仍可操作；只影響 live 頁面。 */
 @media (max-width: 768px) {
   html[data-mode="live"] .app-header { height: auto; flex-shrink: 0; }

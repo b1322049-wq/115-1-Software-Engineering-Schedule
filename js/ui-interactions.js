@@ -257,7 +257,8 @@
     };
   }
 
-  let currentUserId = 'u-a';
+  // 【蔡勁宏｜相容性修正】正式覆寫暫存使用 Session 的真實 ID；Demo 維持原身分切換。
+  let currentUserId = live ? live.user.id : 'u-a';
   // 【蔡勁宏｜後端整合】正式模式預設本人，避免顯示不存在的示範群組。
   let currentTargetId = live ? 'self' : 'g-se-team';
   let currentWeekOffset = 0;
@@ -699,8 +700,17 @@
   function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
     // 【蔡勁宏｜後端整合】live 先呈現已成立預約，再讀授權忙碌資料，不混入下面的原 mock 排程。
     if (live) {
-      const booking = getAcceptedBookingSlot(targetId, `${dateIso}|${timeStr}`);
+      const key = `${dateIso}|${timeStr}`;
+      const booking = getAcceptedBookingSlot(targetId, key);
       if (booking) return booking;
+      // 【蔡勁宏｜相容性修正】保留 main 的物件覆寫與儲存函式，只補拖曳預覽及自己的 DB 行程標題。
+      if (targetId === 'self') {
+        const preview = getUserOverridesMap(currentUserId).get(key);
+        if (preview) return preview;
+        const start = new Date(`${dateIso}T${timeStr}:00+08:00`).getTime();
+        const event = live.week(weekOffset)?.events.find(item => new Date(item.startAt).getTime() <= start && new Date(item.endAt).getTime() > start);
+        if (event) return { state: 'busy', label: event.title, custom: event.title !== '個人忙碌' };
+      }
       return live.slotInfo(targetId, dateIso, timeStr, weekOffset);
     }
     const key = `${dateIso}|${timeStr}`;
@@ -1317,7 +1327,11 @@
     let hasBusy = false;
     const overridesMap = getUserOverridesMap(currentUserId);
     activeSelfEventKeys.forEach((key) => {
-      const ov = overridesMap.get(key);
+      // 【蔡勁宏｜相容性修正】正式右鍵預填從後端已載入的行程讀取，不依賴 Demo localStorage。
+      const [dateIso, clock] = key.split('|');
+      const start = new Date(`${dateIso}T${clock}:00+08:00`).getTime();
+      const stored = live?.week(currentWeekOffset)?.events.find(item => new Date(item.startAt).getTime() <= start && new Date(item.endAt).getTime() > start);
+      const ov = live ? (stored ? { state: 'busy', label: stored.title, custom: true } : null) : overridesMap.get(key);
       if (isSelfOverrideBusy(ov)) {
         hasBusy = true;
         if (ov.custom && !prefillTitle) {
@@ -1358,7 +1372,16 @@
   selfEventCloseTriggers.forEach((el) => el.addEventListener('click', closeSelfEventModal));
 
   if (clearSelfEventBtn) {
-    clearSelfEventBtn.addEventListener('click', () => {
+    clearSelfEventBtn.addEventListener('click', async () => {
+      // 【蔡勁宏｜相容性修正】正式清除經單一 DB 交易；只有成功才關閉表單，失敗保留輸入與訊息。
+      if (live) {
+        await live.formAction(selfEventForm, async () => {
+          const states = activeSelfEventKeys.map(key => { const [date, time] = key.split('|'); return { date, time, busy: false }; });
+          await live.request('PATCH', '/events/slots', { states });
+          await refreshLiveView(); closeSelfEventModal();
+        });
+        return;
+      }
       const overridesMap = getUserOverridesMap(currentUserId);
       activeSelfEventKeys.forEach((key) => {
         overridesMap.set(key, {
@@ -1392,6 +1415,16 @@
         return;
       }
       if (titleField) titleField.classList.remove('is-invalid');
+
+      // 【蔡勁宏｜相容性修正】右鍵事項主題與所有選取格同交易保存，避免只顯示成功但刷新即消失。
+      if (live) {
+        live.formAction(selfEventForm, async () => {
+          const states = activeSelfEventKeys.map(key => { const [date, time] = key.split('|'); return { date, time, busy: true }; });
+          await live.request('PATCH', '/events/slots', { states, title: titleVal });
+          await refreshLiveView(); closeSelfEventModal();
+        });
+        return;
+      }
 
       const overridesMap = getUserOverridesMap(currentUserId);
       activeSelfEventKeys.forEach((key) => {
@@ -2896,6 +2929,8 @@
   let currentDrawerFilter = 'pending';
 
   function isCardProcessed(card) {
+    // 【蔡勁宏｜相容性修正】本人已回覆不代表全組已完成，通知篩選依整筆預約／邀請狀態。
+    if (live && card.dataset.workflowStatus) return card.dataset.workflowStatus !== 'pending';
     return (
       card.classList.contains('is-processed') ||
       Boolean(card.querySelector('.badge-accepted, .badge-rejected'))
@@ -3410,6 +3445,8 @@
   }
 
   function switchActiveUser(userId) {
+    // 【蔡勁宏｜相容性修正】正式頁不能透過 Demo 函式切換成其他使用者。
+    if (live) return;
     const member = CORE_USERS.find((m) => m.id === userId) || MEMBERS.A;
     currentUserId = member.id;
 
@@ -3452,7 +3489,8 @@
   }
 
   function setDevMode(active) {
-    isDevMode = Boolean(active);
+    // 【蔡勁宏｜相容性修正】Demo 工具只在靜態模式啟用，Session 身分仍由後端決定。
+    isDevMode = !live && Boolean(active);
     if (devModeToggleBtn) {
       devModeToggleBtn.classList.toggle('is-active', isDevMode);
       devModeToggleBtn.setAttribute('aria-pressed', String(isDevMode));
@@ -3646,6 +3684,7 @@
 
   // 【蔡勁宏｜後端整合】依 canRespond／myResponse 停用已回覆按鈕，分別呈現個人回覆與整筆狀態。
   function applyLiveBookingState(card, booking) {
+    card.dataset.workflowStatus = booking.status;
     const status = BOOKING_BADGES[booking.status] || BOOKING_BADGES.pending;
     const badge = card.querySelector('.request-card__badge');
     if (badge) {
@@ -3668,6 +3707,8 @@
       boxes[index].slice().reverse().forEach(invitation => {
         const received = index === 0; const who = received ? invitation.sender : invitation.receiver;
         const card = document.createElement('article'); card.className = 'request-card';
+        // 【蔡勁宏｜相容性修正】送出邀請是否已處理取實際狀態，不以「自己沒有回覆按鈕」判定。
+        card.dataset.workflowStatus = invitation.status;
         card.dataset.requestId = invitation.id; card.dataset.requestType = invitation.type === 'group' ? 'group-invite' : 'friend-invite';
         card.innerHTML = `<div class="request-card__top"><strong class="request-card__name">${escapeHtml(who.name)}</strong>
           <span class="request-card__badge badge-pending">待確認</span></div>
@@ -3685,6 +3726,14 @@
   // 初次載入：正式模式載入真實後端；靜態模式渲染預設示範並套用「待處理」篩選
   // 【蔡勁宏｜後端整合】正式初始化清示範卡片、載入本人與行程管理入口；else 保留原展示。
   if (live) {
+    // 【蔡勁宏｜相容性修正】正式頁不提供 Demo 工具及未有資料庫欄位的備註，避免假成功。
+    devModeToggleBtn.hidden = true;
+    devToolbar.hidden = true;
+    devUserSwitcher.hidden = true;
+    if (selfEventNoteInput) {
+      selfEventNoteInput.disabled = true;
+      selfEventNoteInput.closest('.form-field').hidden = true;
+    }
     document.querySelectorAll('.request-card').forEach(card => card.remove());
     syncLiveModel();
     activateSidebarItem(appSidebar.querySelector('[data-view-type="self"]'));

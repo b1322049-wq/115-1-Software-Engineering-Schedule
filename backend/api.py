@@ -390,7 +390,10 @@ def register_backend(app, db, me):
     @api.patch('/events/slots')
     def edit_event_slots():
         """原有拖曳忙碌／空閒的一次性交易，保留未被清除的行程片段。"""
-        value = payload(('states',))['states']
+        # 【蔡勁宏｜衝突整合】相容 main 新增的右鍵個人事項；可選 title 隨整批時段同交易保存，不變更原拖曳契約。
+        body = payload(('states',), ('title',))
+        title = text_field(body['title'], '行程名稱', 100) if 'title' in body else None
+        value = body['states']
         if not isinstance(value, list) or not 1 <= len(value) <= 896:
             fail(400, 'VALIDATION_ERROR', '請提供 1～896 個時段狀態。')
         states = {}
@@ -398,13 +401,15 @@ def register_backend(app, db, me):
             if not isinstance(item, dict) or set(item) != {'date', 'time', 'busy'} or type(item['busy']) is not bool:
                 fail(400, 'VALIDATION_ERROR', '時段需包含 date、time 與布林 busy。')
             states[slot_interval(item['date'], item['time'])] = item['busy']
+        if title is not None and not all(states.values()):
+            fail(400, 'VALIDATION_ERROR', '個人事項主題只適用於忙碌時段。')
         with write():
             # Validate every busy slot before clearing or splitting anything.
             assert_free([uid()], [interval for interval, busy_value in states.items() if busy_value], include_events=False)
             now = stamp()
             for (start, end), busy_value in sorted(states.items()):
                 existing = rows('SELECT * FROM calendar_events WHERE owner=? AND start_at<? AND end_at>?', (uid(), end, start))
-                if busy_value:
+                if busy_value and title is None:
                     if not existing:
                         db().execute('INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?)',
                                      (uid(), '個人忙碌', start, end, now, now))
@@ -415,6 +420,10 @@ def register_backend(app, db, me):
                             if left < right:
                                 db().execute('INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?)',
                                              (uid(), event['title'], left, right, event['created_at'], now))
+                    # 【蔡勁宏｜衝突整合】只替換選取格，保留原行程外側片段與標題；不連續選取不填滿中間空格。
+                    if busy_value:
+                        db().execute('INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+                                     (uid(), title, start, end, now, now))
         return ok({'updatedSlots': len(states)})
 
     # 【蔡勁宏｜後端新增】修改先與舊資料合併再驗證；查改刪皆以本人擁有權為準。
