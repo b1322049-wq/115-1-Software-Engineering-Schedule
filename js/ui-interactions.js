@@ -253,8 +253,50 @@
   let isFilterAllAvailable = false;
   // 以 "YYYY-MM-DD|HH:MM" 保存選取狀態，支援跨週（本週／下週／下下週）保留多選
   const selectedSlotKeys = new Set(['2026-12-02|14:00', '2026-12-02|14:30']);
-  // 「我的時間表」手動拖曳覆寫的忙碌／空閒狀態："YYYY-MM-DD|HH:MM" -> 'busy' | 'available'
+  // 「我的時間表」手動覆寫與個人詳細事項："YYYY-MM-DD|HH:MM" -> { state: 'busy'|'available', label?, note?, custom? }
+  const SELF_SCHEDULE_STORAGE_KEY = 'shijian.selfSchedule.v1';
   const selfSlotOverrides = new Map();
+
+  function loadSelfSlotOverrides() {
+    try {
+      const raw = window.localStorage.getItem(SELF_SCHEDULE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      Object.entries(parsed).forEach(([key, val]) => {
+        if (typeof val === 'string') {
+          selfSlotOverrides.set(key, { state: val, label: val === 'busy' ? '個人忙碌' : '目前有空', note: '', custom: false });
+        } else if (val && (val.state === 'busy' || val.state === 'available')) {
+          selfSlotOverrides.set(key, {
+            state: val.state,
+            label: val.label || (val.state === 'busy' ? '個人忙碌' : '目前有空'),
+            note: val.note || '',
+            custom: Boolean(val.custom)
+          });
+        }
+      });
+    } catch (err) {
+      /* 無痕模式或格式異常時忽略 */
+    }
+  }
+
+  function saveSelfSlotOverrides() {
+    try {
+      const obj = {};
+      selfSlotOverrides.forEach((val, key) => {
+        obj[key] = val;
+      });
+      window.localStorage.setItem(SELF_SCHEDULE_STORAGE_KEY, JSON.stringify(obj));
+    } catch (err) {
+      /* 忽略儲存空間限制 */
+    }
+  }
+
+  function isSelfOverrideBusy(override) {
+    return Boolean(override && (override === 'busy' || override.state === 'busy'));
+  }
+
+  loadSelfSlotOverrides();
   // 每個時間格 DOM 對應的詳細說明資料（供懸浮氣泡使用）
   const slotMetaMap = new WeakMap();
   // [組員 2] 已接受（accepted）預約的時段索引："YYYY-MM-DD|HH:MM" -> [{ label, parties, otherName }]
@@ -571,15 +613,22 @@
 
     if (targetId === 'self') {
       if (base.state !== 'booked' && selfOverride) {
-        return selfOverride === 'busy'
-          ? { state: 'busy', label: '個人忙碌', manualOverride: true }
-          : { state: 'available', label: '目前有空', manualOverride: true };
+        if (isSelfOverrideBusy(selfOverride)) {
+          return {
+            state: 'busy',
+            label: selfOverride.label || '個人忙碌',
+            sub: selfOverride.note || '',
+            custom: Boolean(selfOverride.custom),
+            manualOverride: true
+          };
+        }
+        return { state: 'available', label: '目前有空', manualOverride: true };
       }
       return base;
     }
 
-    // 群組視圖：即時連動使用者 A 在「我的時間表」手動標記的忙碌狀態
-    if (schedule.mode === 'group' && selfOverride === 'busy' && base.state !== 'booked') {
+    // 群組視圖：即時連動使用者 A 在「我的時間表」手動標記的忙碌／個人行程狀態
+    if (schedule.mode === 'group' && isSelfOverrideBusy(selfOverride) && base.state !== 'booked') {
       const members = GROUP_MEMBERS[targetId] || [];
       const includesSelf = members.some((m) => m.id === 'u-a');
       if (includesSelf) {
@@ -636,6 +685,18 @@
     if (info.state === 'busy') {
       if (scheduleMode === 'self') {
         const title = info.label || '個人忙碌';
+        if (info.custom) {
+          return {
+            timeRange,
+            state: 'busy',
+            badgeText: '個人行程',
+            title,
+            desc: info.sub
+              ? info.sub
+              : '你自行安排的個人事項，所屬群組會同步顯示你的頭像為不行。',
+            hint: '右鍵點擊／框選可編輯細項；左鍵點擊可快速改回「目前有空」'
+          };
+        }
         return {
           timeRange,
           state: 'busy',
@@ -644,7 +705,7 @@
           desc: info.manualOverride
             ? '你已手動標記此時段為忙碌，所屬群組會同步顯示你的頭像為不行。'
             : `固定排程「${title}」，目前不對外開放預約。`,
-          hint: '點擊或拖曳可立即切換回「目前有空」'
+          hint: '左鍵點擊／拖曳可切換回「目前有空」；右鍵框選可填寫詳細事項'
         };
       }
       return {
@@ -665,7 +726,7 @@
         badgeText: '目前有空',
         title: '開放可預約時段',
         desc: '好友與群組目前皆可查看並向你發送此時段的預約邀請。',
-        hint: '點擊或拖曳可標記為「個人忙碌」'
+        hint: '左鍵點擊／拖曳可標記為忙碌；右鍵點擊／框選可安排詳細事項'
       };
     }
 
@@ -749,14 +810,47 @@
     return slot && !slot.classList.contains('slot-booked');
   }
 
+  function getSlotKeys(slot) {
+    if (!slot) return [];
+    const dateIso = slot.dataset.date;
+    const startTime = slot.dataset.time;
+    const span = Math.max(1, parseInt(slot.dataset.span || '1', 10));
+    const startIdx = TIME_SLOTS.indexOf(startTime);
+    if (startIdx === -1 || span === 1) {
+      return [`${dateIso}|${startTime}`];
+    }
+    const keys = [];
+    for (let i = 0; i < span && startIdx + i < TIME_SLOTS.length; i += 1) {
+      keys.push(`${dateIso}|${TIME_SLOTS[startIdx + i]}`);
+    }
+    return keys;
+  }
+
   function applySelfSlotState(slot, nextState) {
     if (!isSelfSlotEditable(slot)) return;
+    const keys = getSlotKeys(slot);
+    const wasCustomOrMerged =
+      slot.classList.contains('slot-self-event') ||
+      parseInt(slot.dataset.span || '1', 10) > 1;
+
+    keys.forEach((key) => {
+      selfSlotOverrides.set(key, {
+        state: nextState,
+        label: nextState === 'busy' ? '個人忙碌' : '目前有空',
+        note: '',
+        custom: false
+      });
+    });
+    saveSelfSlotOverrides();
+
+    if (wasCustomOrMerged) {
+      renderCalendar(currentTargetId, currentWeekOffset);
+      return;
+    }
+
     const dateIso = slot.dataset.date;
     const timeStr = slot.dataset.time;
-    const key = `${dateIso}|${timeStr}`;
-    selfSlotOverrides.set(key, nextState);
-
-    slot.classList.remove('slot-available', 'slot-busy', 'is-selected');
+    slot.classList.remove('slot-available', 'slot-busy', 'slot-self-event', 'is-selected');
     slot.classList.add(`slot-${nextState}`);
     slot.removeAttribute('aria-disabled');
     slot.setAttribute('aria-pressed', String(nextState === 'busy'));
@@ -765,6 +859,8 @@
     if (labelSpan) {
       labelSpan.textContent = nextState === 'busy' ? '個人忙碌' : '目前有空';
     }
+    const subSpan = slot.querySelector('.calendar__slot-sub');
+    if (subSpan) subSpan.remove();
 
     const prevMeta = slotMetaMap.get(slot);
     const dayObj = {
@@ -903,6 +999,56 @@
           continue;
         }
 
+        // 「我的時間表」自訂詳細事項：同日連續相同事項自動合併為單一跨列區塊
+        if (targetId === 'self' && info.state === 'busy' && info.custom) {
+          let span = 1;
+          while (
+            rowIdx + span < TIME_SLOTS.length &&
+            daySlots[rowIdx + span].state === 'busy' &&
+            daySlots[rowIdx + span].custom &&
+            daySlots[rowIdx + span].label === info.label &&
+            (daySlots[rowIdx + span].sub || '') === (info.sub || '')
+          ) {
+            span += 1;
+          }
+
+          const endTime = formatEndTime(TIME_SLOTS[rowIdx + span - 1]);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.date = day.date;
+          btn.dataset.time = timeStr;
+          btn.dataset.endTime = endTime;
+          btn.dataset.span = String(span);
+          btn.style.gridColumn = String(col);
+          btn.style.gridRow = span > 1 ? `${rowIdx + 2} / span ${span}` : String(rowIdx + 2);
+          btn.className = `calendar__slot slot-busy slot-self-event${span > 1 ? ' slot-busy--merged' : ''}`;
+          btn.setAttribute('aria-pressed', 'true');
+
+          slotMetaMap.set(
+            btn,
+            buildSlotMeta(targetId, schedule.mode, day, timeStr, info, false, endTime, span)
+          );
+
+          const labelSpan = document.createElement('span');
+          labelSpan.className = 'calendar__slot-label';
+          labelSpan.textContent = info.label || '個人事項';
+          btn.appendChild(labelSpan);
+
+          if (span > 1 || info.sub) {
+            const subSpan = document.createElement('span');
+            subSpan.className = 'calendar__slot-sub';
+            subSpan.textContent =
+              span > 1
+                ? `${timeStr}–${endTime}${info.sub ? ` · ${info.sub}` : ''}`
+                : info.sub;
+            btn.appendChild(subSpan);
+          }
+
+          fragment.appendChild(btn);
+          rowIdx += span;
+          continue;
+        }
+
         const endTime = formatEndTime(timeStr);
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1000,16 +1146,192 @@
     });
   }
 
-  // 滑鼠按住拖曳多選狀態機（「我的時間表」模式改為拖曳切換忙碌／空閒）
+  // 滑鼠按住拖曳多選狀態機（「我的時間表」：左鍵切換忙碌／空閒，右鍵框選彈窗安排詳細事項）
   let isDraggingSlots = false;
   let dragTargetState = true;
   let dragSelfState = 'busy';
+  let isRightDraggingSelf = false;
+  let suppressNextContextMenu = false;
+  const selfRightSelectedKeys = new Set();
+
+  // 個人事項彈窗元素與控制邏輯
+  const selfEventModal = document.getElementById('selfEventModal');
+  const selfEventForm = document.getElementById('selfEventForm');
+  const selfEventSlotsList = document.getElementById('selfEventSlotsList');
+  const selfEventTitleInput = document.getElementById('selfEventTitleInput');
+  const selfEventNoteInput = document.getElementById('selfEventNoteInput');
+  const clearSelfEventBtn = document.getElementById('clearSelfEventBtn');
+  const closeSelfEventBtn = document.getElementById('closeSelfEventBtn');
+  const cancelSelfEventBtn = document.getElementById('cancelSelfEventBtn');
+  const selfEventCloseTriggers = document.querySelectorAll('[data-self-event-close]');
+  let activeSelfEventKeys = [];
+
+  function clearSelfRightPreview() {
+    selfRightSelectedKeys.clear();
+    if (calendarGrid && currentTargetId === 'self') {
+      calendarGrid.querySelectorAll('.calendar__slot.is-selected').forEach((el) => {
+        el.classList.remove('is-selected');
+      });
+    }
+  }
+
+  function closeSelfEventModal() {
+    if (!selfEventModal) return;
+    selfEventModal.classList.remove('is-open');
+    selfEventModal.setAttribute('aria-hidden', 'true');
+    activeSelfEventKeys = [];
+    clearSelfRightPreview();
+  }
+
+  function openSelfEventModal(keys) {
+    if (!selfEventModal || !keys || keys.length === 0) return;
+    activeSelfEventKeys = Array.from(new Set(keys)).sort();
+
+    if (selfEventSlotsList) {
+      selfEventSlotsList.innerHTML = '';
+      const merged = mergeConsecutiveSlots(activeSelfEventKeys);
+      merged.forEach((range) => {
+        const chip = document.createElement('span');
+        chip.className = 'slot-chip';
+        chip.textContent = `${range.date} ${range.start}–${range.end}（${range.hoursText}）`;
+        selfEventSlotsList.appendChild(chip);
+      });
+    }
+
+    // 若框選範圍內已有自訂個人事項，自動預填主題與細項方便修改
+    let prefillTitle = '';
+    let prefillNote = '';
+    let hasBusy = false;
+    activeSelfEventKeys.forEach((key) => {
+      const ov = selfSlotOverrides.get(key);
+      if (isSelfOverrideBusy(ov)) {
+        hasBusy = true;
+        if (ov.custom && !prefillTitle) {
+          prefillTitle = ov.label || '';
+          prefillNote = ov.note || '';
+        }
+      }
+    });
+
+    // 若沒有手動覆寫但格子原本就是固定忙碌，也允許顯示「設為空閒」按鈕
+    if (!hasBusy && calendarGrid) {
+      hasBusy = activeSelfEventKeys.some((key) => {
+        const [d, t] = key.split('|');
+        const el = calendarGrid.querySelector(`.calendar__slot[data-date="${d}"][data-time="${t}"]`);
+        return el && el.classList.contains('slot-busy');
+      });
+    }
+
+    if (selfEventForm) {
+      selfEventForm.querySelectorAll('.form-field.is-invalid').forEach((f) => f.classList.remove('is-invalid'));
+    }
+    if (selfEventTitleInput) selfEventTitleInput.value = prefillTitle;
+    if (selfEventNoteInput) selfEventNoteInput.value = prefillNote;
+    if (clearSelfEventBtn) clearSelfEventBtn.hidden = !hasBusy;
+
+    selfEventModal.classList.add('is-open');
+    selfEventModal.setAttribute('aria-hidden', 'false');
+    if (selfEventTitleInput) {
+      window.setTimeout(() => {
+        selfEventTitleInput.focus();
+        selfEventTitleInput.select();
+      }, 30);
+    }
+  }
+
+  if (closeSelfEventBtn) closeSelfEventBtn.addEventListener('click', closeSelfEventModal);
+  if (cancelSelfEventBtn) cancelSelfEventBtn.addEventListener('click', closeSelfEventModal);
+  selfEventCloseTriggers.forEach((el) => el.addEventListener('click', closeSelfEventModal));
+
+  if (clearSelfEventBtn) {
+    clearSelfEventBtn.addEventListener('click', () => {
+      activeSelfEventKeys.forEach((key) => {
+        selfSlotOverrides.set(key, {
+          state: 'available',
+          label: '目前有空',
+          note: '',
+          custom: false
+        });
+      });
+      saveSelfSlotOverrides();
+      const count = activeSelfEventKeys.length;
+      closeSelfEventModal();
+      renderCalendar(currentTargetId, currentWeekOffset);
+      showToast({
+        title: '已恢復為空閒',
+        message: `已清除 ${count} 個時段的個人行程設定。`
+      });
+    });
+  }
+
+  if (selfEventForm) {
+    selfEventForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const titleField = selfEventForm.querySelector('[data-field="selfEventTitle"]');
+      const titleVal = selfEventTitleInput ? selfEventTitleInput.value.trim() : '';
+      const noteVal = selfEventNoteInput ? selfEventNoteInput.value.trim() : '';
+
+      if (!titleVal) {
+        if (titleField) titleField.classList.add('is-invalid');
+        if (selfEventTitleInput) selfEventTitleInput.focus();
+        return;
+      }
+      if (titleField) titleField.classList.remove('is-invalid');
+
+      activeSelfEventKeys.forEach((key) => {
+        selfSlotOverrides.set(key, {
+          state: 'busy',
+          label: titleVal,
+          note: noteVal,
+          custom: true
+        });
+      });
+      saveSelfSlotOverrides();
+
+      const mergedRanges = mergeConsecutiveSlots(activeSelfEventKeys);
+      const rangeSummary = mergedRanges.map((r) => `${r.date} ${r.start}–${r.end}`).join('、');
+      closeSelfEventModal();
+      renderCalendar(currentTargetId, currentWeekOffset);
+      showToast({
+        title: '已儲存個人事項',
+        message: `「${titleVal}」（${rangeSummary}）已更新至我的時間表。`
+      });
+    });
+
+    if (selfEventTitleInput) {
+      selfEventTitleInput.addEventListener('input', () => {
+        const titleField = selfEventForm.querySelector('[data-field="selfEventTitle"]');
+        if (titleField && selfEventTitleInput.value.trim()) {
+          titleField.classList.remove('is-invalid');
+        }
+      });
+    }
+  }
 
   if (calendarGrid) {
+    calendarGrid.addEventListener('contextmenu', (event) => {
+      if (currentTargetId === 'self' && event.target.closest('.calendar__slot')) {
+        event.preventDefault();
+      }
+    });
+
     calendarGrid.addEventListener('mousedown', (event) => {
-      if (event.button !== 0) return;
       const slot = event.target.closest('.calendar__slot');
       if (!slot) return;
+
+      // 「我的時間表」右鍵按下：開始框選個人詳細事項時段
+      if (event.button === 2 && currentTargetId === 'self') {
+        if (!isSelfSlotEditable(slot)) return;
+        event.preventDefault();
+        isRightDraggingSelf = true;
+        clearSelfRightPreview();
+        hideSlotTooltip();
+        getSlotKeys(slot).forEach((k) => selfRightSelectedKeys.add(k));
+        slot.classList.add('is-selected');
+        return;
+      }
+
+      if (event.button !== 0) return;
 
       if (currentTargetId === 'self') {
         if (!isSelfSlotEditable(slot)) return;
@@ -1033,7 +1355,15 @@
     calendarGrid.addEventListener('mouseover', (event) => {
       const slot = event.target.closest('.calendar__slot');
       if (!slot) {
-        if (!isDraggingSlots) hideSlotTooltip();
+        if (!isDraggingSlots && !isRightDraggingSelf) hideSlotTooltip();
+        return;
+      }
+
+      if (isRightDraggingSelf && currentTargetId === 'self') {
+        if (isSelfSlotEditable(slot)) {
+          getSlotKeys(slot).forEach((k) => selfRightSelectedKeys.add(k));
+          slot.classList.add('is-selected');
+        }
         return;
       }
 
@@ -1093,8 +1423,25 @@
     calendarScroll.addEventListener('scroll', hideSlotTooltip, { passive: true });
   }
 
+  window.addEventListener('contextmenu', (event) => {
+    if (suppressNextContextMenu) {
+      event.preventDefault();
+      suppressNextContextMenu = false;
+    }
+  });
+
   window.addEventListener('mouseup', () => {
     isDraggingSlots = false;
+    if (isRightDraggingSelf) {
+      isRightDraggingSelf = false;
+      suppressNextContextMenu = true;
+      window.setTimeout(() => {
+        suppressNextContextMenu = false;
+      }, 150);
+      if (selfRightSelectedKeys.size > 0) {
+        openSelfEventModal(Array.from(selfRightSelectedKeys));
+      }
+    }
   });
 
   if (clearSelectionBtn) {
@@ -2253,6 +2600,8 @@
     if (event.key !== 'Escape') return;
     if (sidebarContextMenu && sidebarContextMenu.classList.contains('is-open')) {
       closeContextMenu();
+    } else if (selfEventModal && selfEventModal.classList.contains('is-open')) {
+      closeSelfEventModal();
     } else if (groupInviteModal && groupInviteModal.classList.contains('is-open')) {
       toggleGroupInviteModal(false);
     } else if (renameTargetModal && renameTargetModal.classList.contains('is-open')) {
@@ -2288,7 +2637,14 @@
   const headerPendingBadge = document.getElementById('headerPendingBadge');
   const receivedPendingCount = document.getElementById('receivedPendingCount');
 
-  let currentDrawerFilter = 'all';
+  let currentDrawerFilter = 'pending';
+
+  function isCardProcessed(card) {
+    return (
+      card.classList.contains('is-processed') ||
+      Boolean(card.querySelector('.badge-accepted, .badge-rejected'))
+    );
+  }
 
   function applyDrawerFilter() {
     drawerPanels.forEach((panel) => {
@@ -2297,7 +2653,15 @@
 
       cards.forEach((card) => {
         const cardType = card.dataset.requestType || 'booking';
-        const match = currentDrawerFilter === 'all' || cardType === currentDrawerFilter;
+        const processed = isCardProcessed(card);
+        let match = false;
+        if (currentDrawerFilter === 'pending') {
+          match = !processed;
+        } else if (currentDrawerFilter === 'processed') {
+          match = processed;
+        } else {
+          match = !processed && cardType === currentDrawerFilter;
+        }
         card.hidden = !match;
         if (match) visibleCount += 1;
       });
@@ -2307,9 +2671,12 @@
         if (!emptyEl) {
           emptyEl = document.createElement('p');
           emptyEl.className = 'drawer-empty';
-          emptyEl.textContent = '此分類目前沒有通知';
           panel.appendChild(emptyEl);
         }
+        emptyEl.textContent =
+          currentDrawerFilter === 'processed'
+            ? '目前尚無已處理的請求'
+            : '此分類目前沒有待處理通知';
         emptyEl.hidden = false;
       } else if (emptyEl) {
         emptyEl.hidden = true;
@@ -2319,7 +2686,7 @@
 
   drawerFilterPills.forEach((pill) => {
     pill.addEventListener('click', () => {
-      currentDrawerFilter = pill.dataset.filterType || 'all';
+      currentDrawerFilter = pill.dataset.filterType || 'pending';
       drawerFilterPills.forEach((btn) => {
         const active = btn === pill;
         btn.classList.toggle('is-active', active);
@@ -2415,6 +2782,7 @@
       }
     }
       updatePendingBadges();
+      applyDrawerFilter();
     }
 
     tabPanelReceived.addEventListener('click', (event) => {
@@ -2649,9 +3017,10 @@
   // 每分鐘自動更新今日當前時間線位置
   window.setInterval(updateCurrentTimeLine, 60000);
 
-  // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
+  // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆，並套用通知預設「待處理」篩選
   renderGroupMembersBar(currentTargetId);
   renderCalendar(currentTargetId, currentWeekOffset);
+  applyDrawerFilter();
 
   // [組員 2] 載入預約資料，之後每 30 秒同步一次（有人預約你時跳出右下角提醒）
   syncBookings();
