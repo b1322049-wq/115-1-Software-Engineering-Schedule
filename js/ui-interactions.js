@@ -12,10 +12,12 @@
  *
  * 所有標註 [組員對接點] 的區塊皆預留給各功能組員替換為真實業務邏輯與後端 API
  */
+// 【蔡勁宏｜後端整合】原 UI 由前端／功能組員維護；標記處為蔡勁宏串接。改 async 等待登入，檔尾處理失敗。
 (async function () {
   'use strict';
 
   // 蔡勁宏：只在 /schedule 啟用對接；先載入 Session，避免用示範身分送出資料。
+  // 【蔡勁宏｜後端整合】adapter 只由 /schedule 注入；live 分支隔離正式資料，原切版與多選演算法沿用組員實作。
   const live = window.ShijianBackend;
   if (live) await live.ready;
 
@@ -25,6 +27,7 @@
      0. 週次日期計算、時間軸常數與群組成員定義（08:00 ～ 24:00，30 分鐘區間）
      [組員對接點 - 組員 3 / 組員 5]
      ------------------------------------------------------------------------ */
+  // 【蔡勁宏｜後端整合】正式畫面使用台灣當週／今日；mock 保留原固定日期。
   const BASE_MONDAY = live ? new Date(`${live.monday}T12:00:00`) : new Date(2026, 10, 30);
   const TODAY_STR = live ? live.today : '2026-12-02';
   const WEEK_NAMES = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
@@ -252,10 +255,12 @@
     };
   }
 
+  // 【蔡勁宏｜後端整合】正式模式預設本人，避免顯示不存在的示範群組。
   let currentTargetId = live ? 'self' : 'g-se-team';
   let currentWeekOffset = 0;
   let isFilterAllAvailable = false;
   // 以 "YYYY-MM-DD|HH:MM" 保存選取狀態，支援跨週（本週／下週／下下週）保留多選
+  // 【蔡勁宏｜後端整合】正式載入不預選示範時段，保留原 Set 的跨週多選能力。
   const selectedSlotKeys = new Set(live ? [] : ['2026-12-02|14:00', '2026-12-02|14:30']);
   // 「我的時間表」手動拖曳覆寫的忙碌／空閒狀態："YYYY-MM-DD|HH:MM" -> 'busy' | 'available'
   const selfSlotOverrides = new Map();
@@ -507,6 +512,7 @@
     calendarGrid.querySelectorAll('.calendar__now-line').forEach((el) => el.remove());
 
     const now = new Date();
+    // 【蔡勁宏｜後端整合】正式時間線使用台灣時區，避免瀏覽器時區影響格子位置；mock 沿原時鐘。
     const taipei = live ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number) : null;
     const h = taipei ? taipei[0] : now.getHours();
     const m = taipei ? taipei[1] : now.getMinutes();
@@ -562,6 +568,7 @@
     });
   }
 
+  // 【蔡勁宏｜後端整合】live 先呈現已成立預約，再讀授權忙碌資料，不混入下面的原 mock 排程。
   function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
     if (live) {
       const booking = getAcceptedBookingSlot(targetId, `${dateIso}|${timeStr}`);
@@ -803,6 +810,7 @@
     slot.setAttribute('aria-pressed', String(selected));
   }
 
+  // 【蔡勁宏｜後端整合】保留原網格渲染，只補正式週次載入：暫停舊格操作，過期回應不覆蓋目前週次。
   function renderCalendar(targetId, weekOffset) {
     if (!calendarGrid) return;
     if (live) {
@@ -1101,6 +1109,7 @@
         event.preventDefault();
         const nextState = slot.classList.contains('slot-busy') ? 'available' : 'busy';
         applySelfSlotState(slot, nextState);
+        // 【蔡勁宏｜後端整合】鍵盤切換後立即保存，與滑鼠操作共用同一批次儲存流程。
         if (live) persistSelfEdits();
         showSlotTooltip(slot);
         return;
@@ -1120,6 +1129,7 @@
 
   window.addEventListener('mouseup', () => {
     isDraggingSlots = false;
+    // 【蔡勁宏｜後端整合】滑鼠放開才提交本次拖曳全部格子，不在每次 mouseover 各自寫入。
     if (live) persistSelfEdits();
   });
 
@@ -1213,6 +1223,7 @@
     const targetName = nameEl ? nameEl.textContent.trim() : '';
 
     currentTargetId = targetId;
+    // 【蔡勁宏｜後端整合】切換群組時依 owner 顯示邀請入口；伺服器仍會再次檢查權限。
     if (live && inviteToGroupBtn) {
       const group = live.groups.find(group => group.id === targetId);
       inviteToGroupBtn.hidden = !group || group.ownerId !== live.user.id;
@@ -1407,6 +1418,7 @@
     if (!sidebarContextMenu) return;
     contextTargetItem = item;
     const isGroup = item.dataset.viewType === 'group';
+    // 【蔡勁宏｜後端整合】正式群組只有 owner 能改名／刪除／邀請；好友使用本人名稱，不提供未持久化的私人備註。
     const canManage = !live || !isGroup || live.groups.find(group => group.id === item.dataset.targetId)?.ownerId === live.user.id;
     if (ctxRenameBtn) ctxRenameBtn.hidden = live ? (!isGroup || !canManage) : false;
     if (ctxInviteGroupBtn) {
@@ -1487,6 +1499,7 @@
       closeContextMenu();
       if (!contextTargetItem) return;
 
+      // 【蔡勁宏｜後端整合】正式刪除先呼叫好友／群組 API，成功才重查資料；失敗保留畫面，不只刪 DOM。
       if (live) {
         const item = contextTargetItem;
         const resource = item.dataset.viewType === 'group' ? 'groups' : 'friends';
@@ -1551,6 +1564,7 @@
         return;
       }
 
+      // 【蔡勁宏｜後端整合】群組更名透過 API 保存；formAction 防重複送出並在原表單顯示錯誤。
       if (live) {
         const item = contextTargetItem;
         live.formAction(renameTargetForm, async () => {
@@ -1599,6 +1613,7 @@
     }
     addFriendModal.classList.toggle('is-open', open);
     addFriendModal.setAttribute('aria-hidden', String(!open));
+    // 【蔡勁宏｜後端整合】正式模式依真實 SJ-ID 邀請，焦點移至 ID；mock 保留姓名輸入。
     if (open && live && friendIdInput) friendIdInput.focus();
     else if (open && friendNameInput) friendNameInput.focus();
   }
@@ -1626,6 +1641,7 @@
   if (addFriendForm && friendList) {
     addFriendForm.addEventListener('submit', (event) => {
       event.preventDefault();
+      // 【蔡勁宏｜後端整合】好友新增改為送邀請，對方接受前不建關係，也不產生 u-custom 假帳號。
       if (live) {
         live.formAction(addFriendForm, async () => {
           const targetId = friendIdInput.value.trim().replace(/^@/, '').toUpperCase();
@@ -1689,6 +1705,7 @@
   }
 
   // 啟用左側「個人好友」與「群組時間表」長按拖曳排序（順序插入，非兩者交換）
+  // 【蔡勁宏｜後端整合】正式模式停用尚無順序 API 的拖曳排序，避免誤以為已保存；mock 功能保留。
   if (!live) {
     initLongPressReorder(friendList);
     initLongPressReorder(groupList);
@@ -2048,6 +2065,7 @@
   if (groupInviteForm) {
     groupInviteForm.addEventListener('submit', (event) => {
       event.preventDefault();
+      // 【蔡勁宏｜後端整合】先建真實群組，再逐位發邀請；部分失敗保留 group ID 及未送出選項供重試。
       if (live) {
         live.formAction(groupInviteForm, async () => {
           let groupId = groupModalTargetId;
@@ -2513,6 +2531,7 @@
 
       const action = actionBtn.dataset.action;
 
+      // 【蔡勁宏｜後端整合】好友／入群邀請呼叫 invitations API，不讓原單機模擬代替對方加入。
       if (live && card.dataset.requestType !== 'booking') {
         if (card.dataset.pending === 'true') return;
         card.dataset.pending = 'true';
@@ -2535,6 +2554,7 @@
 
         window.BookingAPI.reviewBooking(card.dataset.requestId, action)
           .then((booking) => {
+            // 【蔡勁宏｜後端整合】審核採後端的本人回覆與整體狀態，不把一人接受直接當成群組成立。
             if (live) applyLiveBookingState(card, booking);
             else applyReviewResult(card, action);
             onBookingReviewed(booking);
@@ -2627,6 +2647,7 @@
       </div>` : ''}
     `;
     setCardStatus(card, booking.status);
+    // 【蔡勁宏｜後端整合】新卡片補個別回覆、等待文字與按鈕狀態，原卡片版面繼續沿用。
     if (live) applyLiveBookingState(card, booking);
     return card;
   }
@@ -2635,9 +2656,11 @@
   function upsertBookingCard(booking, box) {
     const panel = document.getElementById(box === 'received' ? 'tabPanelReceived' : 'tabPanelSent');
     if (!panel) return false;
+    // 【蔡勁宏｜後端整合】不同表的 ID 可能相同，需比較類型＋ID，避免邀請被誤替換成預約。
     const existing = Array.from(panel.querySelectorAll('.request-card'))
       .find((el) => (el.dataset.requestType || 'booking') === 'booking' && el.dataset.requestId === booking.id);
     if (existing) {
+      // 【蔡勁宏｜後端整合】輪詢重建本人回覆與成員文字；送出中的卡片不替換，避免重複操作。
       if (live) {
         if (existing.dataset.pending !== 'true') existing.replaceWith(buildBookingCard(booking, box));
         return false;
@@ -2660,6 +2683,7 @@
         const other = b.sender.id === me ? b.target : b.sender;
         const entry = {
           label: b.title,
+          // 【蔡勁宏｜後端整合】共同預約索引包含參與者，群組預約也能出現在成員的個人時間表。
           parties: [b.sender.id, b.target.id, ...(b.participants || []).map(participant => participant.userId)],
           otherName: other.name || other.id
         };
@@ -2677,6 +2701,7 @@
   function syncBookings({ notifyNew = false } = {}) {
     if (!window.BookingAPI) return Promise.resolve();
     if (bookingSyncInFlight) return bookingSyncInFlight;
+    // 【蔡勁宏｜後端整合】正式同步同時查預約、好友群組、忙碌與邀請，共用 in-flight Promise 避免輪詢重疊。
     bookingSyncInFlight = Promise.all([
       window.BookingAPI.listBookings('received'),
       window.BookingAPI.listBookings('sent'),
@@ -2684,6 +2709,7 @@
       live ? Promise.all([live.request('GET', '/invitations?box=received'), live.request('GET', '/invitations?box=sent')]) : Promise.resolve(null)
     ])
       .then(([received, sent, _, invitations]) => {
+        // 【蔡勁宏｜後端整合】用真實資料更新側欄與邀請，不保留原 HTML 的示範卡片。
         if (live) { syncLiveModel(); renderLiveInvitations(invitations); }
         const newIncoming = [];
         // 清單是新的在前；從舊到新 prepend，最新的才會在最上面
@@ -2692,6 +2718,7 @@
         });
         sent.slice().reverse().forEach((b) => upsertBookingCard(b, 'sent'));
 
+        // 【蔡勁宏｜後端整合】正式模式即使預約未變，也要重畫最新個人行程與忙碌資料。
         if (rebuildAcceptedBookingSlots(received.concat(sent)) || live) {
           renderCalendar(currentTargetId, currentWeekOffset);
         }
@@ -2709,6 +2736,7 @@
         }
       })
       .catch((err) => {
+        // 【蔡勁宏｜後端整合】顯示同步錯誤並保留拒絕狀態供呼叫端處理，不偷偷回退 mock。
         if (live) {
           showToast({ title: '同步失敗', message: err.message });
           throw err;
@@ -2722,6 +2750,7 @@
   }
 
   // 審核成功後：更新行事曆並提示
+  // 【蔡勁宏｜後端整合】正式審核區分 pending／accepted／rejected，本人接受但他人未回覆時顯示等待。
   function onBookingReviewed(booking) {
     if (live) {
       refreshLiveView().catch(() => {});
@@ -2768,6 +2797,7 @@
   };
 
   // 蔡勁宏：正式資料同步鉤子。資料請求與日期換算集中於 backend/static/client.js。
+  // 【蔡勁宏｜後端整合】本函式到 renderLiveInvitations 結束均為新增對接輔助區；將真實名單轉成原 UI 資料形狀。
   function syncLiveModel() {
     if (!live) return;
     Object.keys(MOCK_SCHEDULES).forEach(key => delete MOCK_SCHEDULES[key]);
@@ -2824,12 +2854,14 @@
     applySidebarSearch();
   }
 
+  // 【蔡勁宏｜後端整合】寫入完成先等舊輪詢，再查一輪新資料，避免使用寫入前的快取。
   async function refreshLiveView() {
     // A mutation must not reuse an older poll started before it was saved.
     if (bookingSyncInFlight) { try { await bookingSyncInFlight; } catch (_) {} }
     return syncBookings();
   }
 
+  // 【蔡勁宏｜後端整合】將本人格子送 events/slots，單一交易保存；失敗重查還原並提示。
   function persistSelfEdits() {
     if (!live || selfSlotOverrides.size === 0) return;
     const states = [...selfSlotOverrides].map(([key, state]) => {
@@ -2842,6 +2874,7 @@
     }).finally(() => { calendarGrid.inert = false; });
   }
 
+  // 【蔡勁宏｜後端整合】依 canRespond／myResponse 停用已回覆按鈕，分別呈現個人回覆與整筆狀態。
   function applyLiveBookingState(card, booking) {
     const status = BOOKING_BADGES[booking.status] || BOOKING_BADGES.pending;
     const badge = card.querySelector('.request-card__badge');
@@ -2858,6 +2891,7 @@
     if (booking.resolutionReason === 'group_deleted') summary.textContent += '（群組已刪除）';
   }
 
+  // 【蔡勁宏｜後端整合】依 API 分開產生收到／發出的邀請；名稱跳脫，不在發送者畫面偽造對方通知。
   function renderLiveInvitations(boxes) {
     [tabPanelReceived, document.getElementById('tabPanelSent')].forEach((panel, index) => {
       panel.querySelectorAll('.request-card:not([data-request-type="booking"])').forEach(card => card.remove());
@@ -2879,6 +2913,7 @@
   window.setInterval(updateCurrentTimeLine, 60000);
 
   // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
+  // 【蔡勁宏｜後端整合】正式初始化清示範卡片、載入本人與行程管理入口；else 保留原展示。
   if (live) {
     document.querySelectorAll('.request-card').forEach(card => card.remove());
     syncLiveModel();
@@ -2890,13 +2925,16 @@
   }
 
   // [組員 2] 載入預約資料，之後每 30 秒同步一次（有人預約你時跳出右下角提醒）
+  // 【蔡勁宏｜後端整合】首次同步完成才顯示正式 UI；同一函式繼續支援原 30 秒輪詢。
   await syncBookings();
   if (live) live.markReady();
   window.setInterval(() => syncBookings({ notifyNew: true }).catch(() => {}), BOOKING_POLL_MS);
   if (live) {
+    // 【蔡勁宏｜後端整合】開通知或返回視窗時主動同步，多帳號不必等下一次定時輪詢。
     openDrawerBtn?.addEventListener('click', () => syncBookings().catch(() => {}));
     window.addEventListener('focus', () => syncBookings().catch(() => {}));
   }
+// 【蔡勁宏｜後端整合】捕捉 bootstrap 失敗並提供重試；正式頁面維持未就緒，不呈現假帳號資料。
 })().catch(error => {
   if (window.ShijianBackend) window.ShijianBackend.fail(`載入失敗：${error.message}`);
   else console.error(error);

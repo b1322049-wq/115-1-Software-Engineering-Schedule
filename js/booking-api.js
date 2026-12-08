@@ -12,10 +12,12 @@
 
    所有函式都回傳 Promise，失敗時 reject 一個 Error（message 為可顯示的中文訊息）。
    ========================================================================== */
+// 【蔡勁宏｜後端整合】修改範圍：正式／mock 模式切換、請求轉交與登入者讀取；原預約方法與 mock 實作由黃禾翊維護。
 (function () {
   'use strict';
 
   // /schedule 由後端注入 adapter；直接開啟 index.html 維持原 mock。
+  // 【蔡勁宏｜後端整合】只有後端 /schedule 注入 adapter 時才使用真實 API；靜態展示不受影響。
   const USE_MOCK = !window.ShijianBackend;
   const API_BASE = '/api';
 
@@ -237,6 +239,7 @@
      真實 API 實作（組員 5 後端完成後啟用：USE_MOCK = false）
      ------------------------------------------------------------------------ */
   async function request(method, path, body) {
+    // 【蔡勁宏｜後端整合】由獨立 client.js 統一加 Session／CSRF、解包 data 及顯示 error.message，避免改動三條預約路徑。
     if (window.ShijianBackend) return window.ShijianBackend.request(method, path, body);
     let res;
     try {
@@ -287,6 +290,7 @@
   window.BookingAPI = {
     USE_MOCK,
     STATUS,
+    // 【蔡勁宏｜後端整合】正式登入者由 bootstrap 載入；不把示範 u-a 當成真實身分。呼叫端需先等待 live.ready。
     currentUser: () => clone(window.ShijianBackend ? window.ShijianBackend.user : CURRENT_USER),
     /** 取得預約清單；box：'received'（別人約我）或 'sent'（我約別人） */
     listBookings: (box) => impl.listBookings(box),

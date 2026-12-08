@@ -1,3 +1,4 @@
+# 【蔡勁宏｜驗收與整合新增】瀏覽器驗收的暫存服務，結束清 DB；/mock 只在此測試服務提供。
 """瀏覽器驗收專用的暫存服務；stdin 收到 stop 後關閉並清理 DB。"""
 import json
 import sys

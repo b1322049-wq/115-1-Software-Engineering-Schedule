@@ -1,3 +1,4 @@
+/* 【蔡勁宏｜驗收新增】三個隔離帳號經真實 UI 操作；只使用暫存服務，驗證 CRUD、跨週多選、多人回覆、手機與失敗狀態。 */
 /* 可重現的三帳號 UI 驗收。需 Playwright 與 Edge；資料庫由暫存服務隔離。 */
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');

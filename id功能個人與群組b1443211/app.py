@@ -17,9 +17,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS pending_team ON invites(team,receiver) WHERE t
 def create_app(test_config=None):
     app=Flask(__name__)
     data=Path(os.environ.get('SHIJIAN_DATA', str(Path(__file__).parent/'instance')))
+    # 【蔡勁宏｜後端整合】先套用測試 DB／金鑰設定，再決定是否建立 instance；原帳號功能與 schema 由張耘睿維護。
     app.config.update(DATABASE=str(data/'shijian.db'),SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=16384)
     if test_config: app.config.update(test_config)
-    # Tests with an explicit database and secret must not create project instance files.
+    # 【蔡勁宏｜後端整合】測試提供 SECRET_KEY 時不建立專案 secret.key，避免驗收污染真實資料。
     if not app.config.get('SECRET_KEY'):
         data.mkdir(parents=True,exist_ok=True)
         key=data/'secret.key'
@@ -45,7 +46,7 @@ def create_app(test_config=None):
     with app.app_context(): db().executescript(SCHEMA);db().commit()
     @app.before_request
     def guard():
-        # Optional integration hook; standalone account pages keep their guard.
+        # 【蔡勁宏｜後端整合】只有共用入口設定的 /api 交給後端驗證；獨立啟動仍保留原 HTML guard。
         if any(request.path == prefix or request.path.startswith(prefix + '/')
                for prefix in app.config.get('EXTERNAL_AUTH_PREFIXES', ())):
             return None
@@ -71,6 +72,7 @@ def create_app(test_config=None):
                     flash('請填寫姓名、有效 Email，密碼需 8～128 字。');return redirect('/auth')
                 try:
                     uid='SJ-'+secrets.token_hex(4).upper()
+                    # 【蔡勁宏｜後端整合】明列原四欄，讓新增可空 account_subject 後，原 HTML 註冊仍可正常寫入。
                     db().execute('INSERT INTO users(id,name,email,password) VALUES(?,?,?,?)',(uid,name,email,generate_password_hash(password)));db().commit()
                 except sqlite3.IntegrityError:
                     db().rollback();flash('這個 Email 已經註冊。');return redirect('/auth')
@@ -148,7 +150,7 @@ def create_app(test_config=None):
         owner(t)
         if request.form.get('confirm')!='delete': abort(400)
         db().execute('DELETE FROM teams WHERE id=?',(t,));db().commit();flash('群組已刪除，使用者帳號仍保留。');return redirect('/')
-    # Export accessors without importing or depending on the shared backend.
+    # 【蔡勁宏｜後端整合】公開同一連線／登入者給 backend adapter；帳號模組不匯入 backend，仍能獨立運作。
     app.extensions['shijian_accounts'] = {'get_db': db, 'get_current_user': me}
     return app
 

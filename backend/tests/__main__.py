@@ -1,3 +1,4 @@
+# 【蔡勁宏｜驗收與整合新增】統一收集後端與原帳號測試，結果合併並回傳失敗退出碼。
 """統一執行兩個模組的測試；入口為 python -m backend.tests。"""
 import sys
 import unittest

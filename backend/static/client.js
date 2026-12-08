@@ -1,12 +1,15 @@
-/* 蔡勁宏：同源後端對接層。只有 /schedule 載入；不改動靜態 mock 的入口。 */
+/* 【蔡勁宏｜後端新增】整份為正式資料 adapter：只有 /schedule 載入。
+ * 用途：Session／CSRF、JSON 契約、真實名單、週次資料與行程管理；原 mock 入口不載入本檔。 */
 (function () {
   'use strict';
+  // 【蔡勁宏｜後端整合】按週快取事件／忙碌資料，generation 排除刷新前的過期回應；寫入後一律重查。
   const weeks = new Map();
   const loading = new Map();
   let generation = 0;
   let csrf = '';
   let refreshQueue = Promise.resolve();
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  // 【蔡勁宏｜後端整合】以 UTC 中午做日曆加減，避免夏令時間／瀏覽器時區把日期推到前後一天。
   function addDays(iso, days) {
     const value = new Date(`${iso}T12:00:00Z`);
     value.setUTCDate(value.getUTCDate() + days);
@@ -16,6 +19,7 @@
   const monday = addDays(today, -((weekday + 6) % 7));
   const live = window.ShijianBackend = { today, monday, user: null, friends: [], groups: [], activeOffset: 0 };
 
+  // 【蔡勁宏｜後端整合】初始化失敗顯示重試與登入入口；不讓正式畫面退回假帳號。
   function showError(message) {
     const status = document.getElementById('liveStatus');
     if (status) {
@@ -26,6 +30,7 @@
     }
   }
   live.fail = showError;
+  // 【蔡勁宏｜後端整合】集中帶 cookie／CSRF 並解包 data；網路中斷不保證寫入結果，禁止自動重送建立請求。
   live.request = async function (method, path, body) {
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -48,12 +53,14 @@
     }
     return json.data;
   };
+  // 【蔡勁宏｜後端整合】所有查詢使用台灣週一到下週一、左含右不含，與行事曆日期一致。
   live.range = function (offset) {
     const from = addDays(monday, offset * 7);
     return { from, to: addDays(from, 7) };
   };
   live.hasWeek = (offset) => weeks.has(offset);
   live.week = (offset) => weeks.get(offset);
+  // 【蔡勁宏｜後端整合】只查需要的週次與已授權對象，合併同週 in-flight 請求；不在 UI 內散寫 fetch。
   live.loadWeek = function (offset) {
     if (weeks.has(offset)) return Promise.resolve(weeks.get(offset));
     if (loading.has(offset)) return loading.get(offset);
@@ -76,6 +83,7 @@
     loading.set(offset, promise);
     return promise;
   };
+  // 【蔡勁宏｜後端整合】刷新序列化：先取得最新好友／成員，再清快取重讀當週，避免舊回應覆蓋新資料。
   live.refresh = function (offset = live.activeOffset) {
     const run = async () => {
       const [friends, groups] = await Promise.all([live.request('GET', '/friends'), live.request('GET', '/groups')]);
@@ -86,6 +94,7 @@
     refreshQueue = refreshQueue.catch(() => {}).then(run);
     return refreshQueue;
   };
+  // 【蔡勁宏｜後端整合】將授權忙碌區間轉成原 UI 的 available／partial／busy；只提供時間，不洩漏他人私人標題。
   live.slotInfo = function (targetId, day, clock, offset) {
     const id = targetId === 'self' ? live.user.id : targetId;
     const available = weeks.get(offset)?.availability.get(id);
@@ -102,11 +111,13 @@
     };
     return { state: 'busy', label: targetId === 'self' ? '個人忙碌' : '忙碌時段' };
   };
+  // 【蔡勁宏｜後端整合】在原表單內顯示失敗原因，不用關閉表單或清掉使用者輸入。
   live.feedback = function (form, message) {
     let field = form.querySelector('.live-error');
     if (!field) { field = document.createElement('p'); field.className = 'live-error'; field.setAttribute('role', 'alert'); form.appendChild(field); }
     field.textContent = message;
   };
+  // 【蔡勁宏｜後端整合】鎖定送出中的表單、恢復按鈕並顯示錯誤，降低重複送出；不取代後端驗證。
   live.formAction = async function (form, action) {
     if (form.dataset.saving === 'true') return;
     form.dataset.saving = 'true'; live.feedback(form, '');
@@ -116,11 +127,13 @@
     catch (error) { live.feedback(form, error.message); }
     finally { delete form.dataset.saving; buttons.forEach(button => { button.disabled = false; }); }
   };
+  // 【蔡勁宏｜後端整合】登入、資料及首次通知同步完成後才顯示正式 UI，避免示範卡片閃現。
   live.markReady = function () {
     document.documentElement.dataset.ready = 'true';
     document.getElementById('liveStatus').hidden = true;
   };
 
+  // 【蔡勁宏｜後端整合】正式模式增設行程 CRUD／帳號入口；以獨立 dialog 接 API，不改原 index.html 與切版 CSS。
   live.mount = function (refreshUI) {
     const actions = document.querySelector('.app-header__actions');
     const manager = document.createElement('button'); manager.type = 'button'; manager.className = 'btn btn-secondary';
@@ -144,7 +157,9 @@
       const day = live.range(live.activeOffset).from;
       form.elements.start.value = `${day}T14:00`; form.elements.end.value = `${day}T14:30`;
     }
+    // 【蔡勁宏｜後端整合】datetime-local 沒有時區，回填時顯式轉台灣時間，送出時補 +08:00。
     function localTime(iso) { return new Date(new Date(iso).getTime() + 8 * 3600000).toISOString().slice(0, 16); }
+    // 【蔡勁宏｜後端整合】只列出目前週次的本人事件；名稱用 textContent，修改／刪除後再載入真實資料。
     function draw() {
       const list = dialog.querySelector('#eventList'); list.replaceChildren();
       const events = live.week(live.activeOffset)?.events || [];
@@ -179,13 +194,13 @@
       });
     });
   };
+  // 【蔡勁宏｜後端整合】bootstrap 先驗證 Session，取得旋轉後 CSRF 與本人資料，再讓原 UI 初始化。
   live.ready = (async () => {
     const session = await live.request('GET', '/session');
     if (!session.authenticated) { window.location.assign('/auth'); throw new Error('請先登入。'); }
     csrf = session.csrfToken; live.user = session.user;
     await live.refresh(0);
   })();
-  // A fast bootstrap failure can happen before the next deferred UI script loads.
-  // Handle it immediately while preserving rejection for the UI's await.
+  // 【蔡勁宏｜後端整合】連線可能在下一個 defer 腳本載入前就失敗，立即註冊 catch 避免 unhandled rejection；原 Promise 仍拒絕，UI 不會假裝成功。
   live.ready.catch(error => showError(`載入失敗：${error.message}`));
 })();
