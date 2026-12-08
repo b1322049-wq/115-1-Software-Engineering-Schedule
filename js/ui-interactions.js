@@ -753,7 +753,7 @@
         badgeText: isSelected ? '已選取' : '部分不行',
         title: `${names || '部分成員'} 此時段無法參與`,
         desc: `群組共 ${totalCount} 位成員中，目前有 ${availableCount} 位可參與（${names} 忙碌中）。`,
-        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '點擊或拖曳仍可選取此時段發送預約'
+        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '左鍵點擊／拖曳多選，或右鍵框選直接開啟預約視窗'
       };
     }
 
@@ -813,7 +813,7 @@
         badgeText: isSelected ? '已選取' : '全員可約',
         title: '群組全員皆有空檔',
         desc: `群組內所有 ${totalCount} 位成員在此半小時區間均無衝突，最適合安排共同會議。`,
-        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '點擊或拖曳選取以發送群組預約'
+        hint: isSelected ? '已加入預約清單，點擊可取消選取' : '左鍵點擊／拖曳多選，或右鍵框選直接開啟群組預約視窗'
       };
     }
 
@@ -823,7 +823,7 @@
       badgeText: isSelected ? '已選取' : '可預約',
       title: '對方此時段有空',
       desc: '此時段開放預約，送出申請後將通知對方審核確認。',
-      hint: isSelected ? '已加入預約清單，點擊可取消選取' : '點擊或拖曳選取以發送預約邀請'
+      hint: isSelected ? '已加入預約清單，點擊可取消選取' : '左鍵點擊／拖曳多選，或右鍵框選直接開啟預約視窗'
     };
   }
 
@@ -1222,13 +1222,16 @@
     });
   }
 
-  // 滑鼠按住拖曳多選狀態機（「我的時間表」：左鍵切換忙碌／空閒，右鍵框選彈窗安排詳細事項）
+  // 滑鼠按住拖曳多選狀態機（「我的時間表」：左鍵切換忙碌／空閒，右鍵框選彈窗安排詳細事項；好友／群組：左鍵多選、右鍵框選直接開啟預約視窗）
   let isDraggingSlots = false;
   let dragTargetState = true;
   let dragSelfState = 'busy';
   let isRightDraggingSelf = false;
+  let isRightDraggingBooking = false;
+  let rightDraggedBookingCount = 0;
   let suppressNextContextMenu = false;
   const selfRightSelectedKeys = new Set();
+  const rightDragBookingKeys = new Set();
 
   // 個人事項彈窗元素與控制邏輯
   const selfEventModal = document.getElementById('selfEventModal');
@@ -1389,7 +1392,7 @@
 
   if (calendarGrid) {
     calendarGrid.addEventListener('contextmenu', (event) => {
-      if (currentTargetId === 'self' && event.target.closest('.calendar__slot')) {
+      if (event.target.closest('.calendar__slot')) {
         event.preventDefault();
       }
     });
@@ -1407,6 +1410,21 @@
         hideSlotTooltip();
         getSlotKeys(slot).forEach((k) => selfRightSelectedKeys.add(k));
         slot.classList.add('is-selected');
+        return;
+      }
+
+      // 好友／群組時間表右鍵按下：框選時段，放開右鍵直接開啟預約資訊彈窗
+      if (event.button === 2 && currentTargetId !== 'self') {
+        if (!isSlotSelectable(slot)) return;
+        event.preventDefault();
+        isRightDraggingBooking = true;
+        rightDraggedBookingCount = 1;
+        rightDragBookingKeys.clear();
+        hideSlotTooltip();
+        const key = `${slot.dataset.date}|${slot.dataset.time}`;
+        rightDragBookingKeys.add(key);
+        setSlotSelected(slot, true);
+        updateSelectionBar();
         return;
       }
 
@@ -1434,7 +1452,7 @@
     calendarGrid.addEventListener('mouseover', (event) => {
       const slot = event.target.closest('.calendar__slot');
       if (!slot) {
-        if (!isDraggingSlots && !isRightDraggingSelf) hideSlotTooltip();
+        if (!isDraggingSlots && !isRightDraggingSelf && !isRightDraggingBooking) hideSlotTooltip();
         return;
       }
 
@@ -1442,6 +1460,17 @@
         if (isSelfSlotEditable(slot)) {
           getSlotKeys(slot).forEach((k) => selfRightSelectedKeys.add(k));
           slot.classList.add('is-selected');
+        }
+        return;
+      }
+
+      if (isRightDraggingBooking && currentTargetId !== 'self') {
+        if (isSlotSelectable(slot)) {
+          const key = `${slot.dataset.date}|${slot.dataset.time}`;
+          rightDragBookingKeys.add(key);
+          setSlotSelected(slot, true);
+          rightDraggedBookingCount += 1;
+          updateSelectionBar();
         }
         return;
       }
@@ -1520,6 +1549,17 @@
       if (selfRightSelectedKeys.size > 0) {
         openSelfEventModal(Array.from(selfRightSelectedKeys));
       }
+    }
+    if (isRightDraggingBooking) {
+      isRightDraggingBooking = false;
+      suppressNextContextMenu = true;
+      window.setTimeout(() => {
+        suppressNextContextMenu = false;
+      }, 150);
+      if (rightDraggedBookingCount > 0 && selectedSlotKeys.size > 0) {
+        toggleModal(true);
+      }
+      rightDraggedBookingCount = 0;
     }
   });
 
@@ -2560,7 +2600,24 @@
 
   function toggleModal(open) {
     if (!bookingModal) return;
-    if (open) populateBookingModal();
+    if (open) {
+      populateBookingModal();
+    } else if (rightDragBookingKeys.size > 0) {
+      // 右鍵快速框選後若取消預約彈窗，自動清除本次右鍵選取的時段
+      rightDragBookingKeys.forEach((key) => {
+        selectedSlotKeys.delete(key);
+        const [d, t] = key.split('|');
+        const slotEl = calendarGrid
+          ? calendarGrid.querySelector(`.calendar__slot[data-date="${d}"][data-time="${t}"]`)
+          : null;
+        if (slotEl) {
+          slotEl.classList.remove('is-selected');
+          slotEl.setAttribute('aria-pressed', 'false');
+        }
+      });
+      rightDragBookingKeys.clear();
+      updateSelectionBar();
+    }
     bookingModal.classList.toggle('is-open', open);
     bookingModal.setAttribute('aria-hidden', String(!open));
     if (open && bookingTitleInput) bookingTitleInput.focus();
@@ -2576,6 +2633,7 @@
   if (selectionConfirmBtn) {
     selectionConfirmBtn.addEventListener('click', () => {
       if (selectedSlotKeys.size === 0) return;
+      rightDragBookingKeys.clear();
       toggleModal(true);
     });
   }
@@ -2649,6 +2707,7 @@
           applyDrawerFilter();
           bookingForm.reset();
           selectedSlotKeys.clear();
+          rightDragBookingKeys.clear();
           toggleModal(false);
           renderCalendar(currentTargetId, currentWeekOffset);
           showToast({
@@ -2706,6 +2765,15 @@
   }
 
   if (closeDrawerBtn) closeDrawerBtn.addEventListener('click', () => toggleDrawer(false));
+
+  // 點擊通知抽屜外部區域時自動收合，避免遮擋右側可選時段
+  document.addEventListener('click', (event) => {
+    if (!notificationDrawer || !notificationDrawer.classList.contains('is-open')) return;
+    if (notificationDrawer.contains(event.target)) return;
+    if (openDrawerBtn && openDrawerBtn.contains(event.target)) return;
+    if (toastContainer && toastContainer.contains(event.target)) return;
+    toggleDrawer(false);
+  });
 
   /* ------------------------------------------------------------------------
      7. 通知抽屜雙頁籤切換與審核卡片（接受 / 拒絕）互動
