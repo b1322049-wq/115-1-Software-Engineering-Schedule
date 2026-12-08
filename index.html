@@ -32,6 +32,26 @@
         >✕</button>
       </div>
 
+      <!-- 左側欄快速搜尋框 -->
+      <div class="sidebar-search">
+        <span class="sidebar-search__icon" aria-hidden="true">⌕</span>
+        <input
+          type="search"
+          id="sidebarSearchInput"
+          class="sidebar-search__input"
+          placeholder="搜尋好友或群組..."
+          aria-label="搜尋好友或群組"
+          autocomplete="off"
+        >
+        <button
+          type="button"
+          id="sidebarSearchClearBtn"
+          class="sidebar-search__clear"
+          aria-label="清除搜尋"
+          hidden
+        >✕</button>
+      </div>
+
       <nav class="sidebar-scroll" aria-label="行事曆對象清單">
         <!-- 頂部快捷入口：我的時間表 -->
         <div class="sidebar-section">
@@ -151,6 +171,8 @@
             </li>
           </ul>
         </div>
+
+        <p id="sidebarSearchEmpty" class="sidebar-search-empty" hidden>找不到符合的好友或群組</p>
       </nav>
 
       <!-- 底部固定個人 ID 列 -->
@@ -368,8 +390,7 @@
                 </div>
                 <p class="request-card__subject">軟體工程期末專題 API 對接討論</p>
                 <div class="request-card__slots">
-                  <span class="slot-chip">2026-12-03 10:00</span>
-                  <span class="slot-chip">2026-12-03 11:00</span>
+                  <span class="slot-chip">2026-12-03 10:00–12:00（2 小時）</span>
                 </div>
                 <p class="request-card__note">想先確認前端行事曆的時段格式與後端資料庫欄位對應方式，另外也想一起討論多選送出後的錯誤處理、狀態回傳以及下週展示前的整合測試排程，如果可以的話我們線上同步畫面確認細節！</p>
                 <div class="request-card__actions">
@@ -458,8 +479,7 @@
                 </div>
                 <p class="request-card__subject">專題進度開會</p>
                 <div class="request-card__slots">
-                  <span class="slot-chip">2026-11-30 10:00</span>
-                  <span class="slot-chip">2026-11-30 11:00</span>
+                  <span class="slot-chip">2026-11-30 10:00–12:00（2 小時）</span>
                 </div>
                 <p class="request-card__note">對方已接受預約並同步顯示於雙方行事曆。</p>
               </article>
@@ -741,6 +761,9 @@
     <p class="slot-tooltip__desc" id="slotTooltipDesc"></p>
     <p class="slot-tooltip__hint" id="slotTooltipHint"></p>
   </div>
+
+  <!-- 右下角 Toast 輕提示容器（收到邀請或操作回饋時自動彈出） -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="false"></div>
 
   <!-- 輕量 UI 互動腳本（可由各功能組員依標註對接點自由修改／串接 API） -->
   <script src="./js/ui-interactions.js" defer></script>

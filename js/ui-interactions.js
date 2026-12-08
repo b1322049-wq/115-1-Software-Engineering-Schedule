@@ -295,12 +295,160 @@
   const slotTooltipTitle = document.getElementById('slotTooltipTitle');
   const slotTooltipDesc = document.getElementById('slotTooltipDesc');
   const slotTooltipHint = document.getElementById('slotTooltipHint');
+  const toastContainer = document.getElementById('toastContainer');
+
+  /* ------------------------------------------------------------------------
+     右下角 Toast 輕提示通知（收到邀請或送出申請時自動彈出）
+     [組員對接點 - 組員 2 / 組員 5]
+     ------------------------------------------------------------------------ */
+  function showToast({ title = '新通知', message = '', actionText = '', onAction = null, duration = 4500 } = {}) {
+    if (!toastContainer) return;
+
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.setAttribute('role', 'status');
+
+    const icon = document.createElement('span');
+    icon.className = 'toast__icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '🔔';
+
+    const body = document.createElement('div');
+    body.className = 'toast__body';
+
+    const titleEl = document.createElement('p');
+    titleEl.className = 'toast__title';
+    titleEl.textContent = title;
+    body.appendChild(titleEl);
+
+    if (message) {
+      const msgEl = document.createElement('p');
+      msgEl.className = 'toast__message';
+      msgEl.textContent = message;
+      body.appendChild(msgEl);
+    }
+
+    let dismissTimer = null;
+    function dismissToast() {
+      if (dismissTimer !== null) {
+        window.clearTimeout(dismissTimer);
+        dismissTimer = null;
+      }
+      if (!toast.parentElement || toast.classList.contains('is-leaving')) return;
+      toast.classList.add('is-leaving');
+      window.setTimeout(() => {
+        toast.remove();
+      }, 180);
+    }
+
+    if (actionText && typeof onAction === 'function') {
+      const actions = document.createElement('div');
+      actions.className = 'toast__actions';
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'toast__action-btn';
+      actionBtn.textContent = actionText;
+      actionBtn.addEventListener('click', () => {
+        onAction();
+        dismissToast();
+      });
+      actions.appendChild(actionBtn);
+      body.appendChild(actions);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast__close';
+    closeBtn.setAttribute('aria-label', '關閉提示');
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', dismissToast);
+
+    toast.append(icon, body, closeBtn);
+    toastContainer.appendChild(toast);
+
+    // 最多同時保留 3 則提示，避免堆疊過高
+    while (toastContainer.children.length > 3) {
+      toastContainer.firstElementChild.remove();
+    }
+
+    if (duration > 0) {
+      dismissTimer = window.setTimeout(dismissToast, duration);
+    }
+  }
+
+  function formatHoursText(slotCount) {
+    const hrs = slotCount * 0.5;
+    return `${Number.isInteger(hrs) ? hrs : hrs.toFixed(1)} 小時`;
+  }
+
+  function mergeConsecutiveSlots(sortedKeys) {
+    const ranges = [];
+    sortedKeys.forEach((key) => {
+      const [date, start] = key.split('|');
+      const end = formatEndTime(start);
+      const prev = ranges[ranges.length - 1];
+      if (prev && prev.date === date && prev.end === start) {
+        prev.end = end;
+        prev.count += 1;
+        prev.hoursText = formatHoursText(prev.count);
+      } else {
+        ranges.push({
+          date,
+          start,
+          end,
+          count: 1,
+          hoursText: formatHoursText(1)
+        });
+      }
+    });
+    return ranges;
+  }
 
   function getSortedSelectedKeys() {
     return Array.from(selectedSlotKeys).sort();
   }
 
+  function syncSelectedSlotGrouping() {
+    if (!calendarGrid) return;
+    const allSlots = calendarGrid.querySelectorAll('.calendar__slot');
+    allSlots.forEach((slot) => {
+      slot.classList.remove('is-selected-merge-top', 'is-selected-merge-mid', 'is-selected-merge-bottom');
+    });
+
+    const selectedByDate = new Map();
+    calendarGrid.querySelectorAll('.calendar__slot.is-selected').forEach((slot) => {
+      const date = slot.dataset.date;
+      if (!date) return;
+      if (!selectedByDate.has(date)) selectedByDate.set(date, []);
+      selectedByDate.get(date).push(slot);
+    });
+
+    selectedByDate.forEach((slots) => {
+      slots.sort((a, b) => toMinutes(a.dataset.time) - toMinutes(b.dataset.time));
+      let i = 0;
+      while (i < slots.length) {
+        let j = i;
+        while (
+          j + 1 < slots.length &&
+          formatEndTime(slots[j].dataset.time) === slots[j + 1].dataset.time
+        ) {
+          j += 1;
+        }
+        if (j > i) {
+          slots[i].classList.add('is-selected-merge-top');
+          for (let k = i + 1; k < j; k += 1) {
+            slots[k].classList.add('is-selected-merge-mid');
+          }
+          slots[j].classList.add('is-selected-merge-bottom');
+        }
+        i = j + 1;
+      }
+    });
+  }
+
   function updateSelectionBar() {
+    syncSelectedSlotGrouping();
+
     if (currentTargetId === 'self') {
       if (selectionBar) selectionBar.classList.remove('is-open');
       return;
@@ -308,6 +456,7 @@
 
     const keys = getSortedSelectedKeys();
     const count = keys.length;
+    const mergedRanges = mergeConsecutiveSlots(keys);
 
     if (selectedCountEl) selectedCountEl.textContent = String(count);
 
@@ -315,20 +464,65 @@
       if (count === 0) {
         selectedSummaryEl.textContent = '尚未選取時段';
       } else {
-        const preview = keys
+        const preview = mergedRanges
           .slice(0, 2)
-          .map((k) => {
-            const [d, t] = k.split('|');
-            return `${d.slice(5)} ${t}–${formatEndTime(t)}`;
-          })
+          .map((r) => `${r.date.slice(5)} ${r.start}–${r.end}（${r.hoursText}）`)
           .join('、');
-        selectedSummaryEl.textContent = count > 2 ? `${preview} 等 ${count} 個時段` : preview;
+        selectedSummaryEl.textContent =
+          mergedRanges.length > 2
+            ? `${preview} 等 ${mergedRanges.length} 段（共 ${formatHoursText(count)}）`
+            : preview;
       }
     }
 
     if (selectionBar) {
       selectionBar.classList.toggle('is-open', count > 0);
     }
+  }
+
+  /* ------------------------------------------------------------------------
+     今日當前時間線（依目前時間精準定位於今日欄位之 30 分鐘格或跨列合併格內）
+     ------------------------------------------------------------------------ */
+  function updateCurrentTimeLine() {
+    if (!calendarGrid) return;
+    calendarGrid.querySelectorAll('.calendar__now-line').forEach((el) => el.remove());
+
+    const now = new Date();
+    const h = now.getHours();
+    const m = now.getMinutes();
+    if (h < 8 || h >= 24) return;
+
+    const nowMins = h * 60 + m;
+    const todaySlots = calendarGrid.querySelectorAll(`.calendar__slot[data-date="${TODAY_STR}"]`);
+    let targetSlot = null;
+    let startMins = 0;
+    let endMins = 0;
+
+    for (let i = 0; i < todaySlots.length; i += 1) {
+      const slot = todaySlots[i];
+      const s = toMinutes(slot.dataset.time);
+      const e = slot.dataset.endTime ? toMinutes(slot.dataset.endTime) : s + 30;
+      if (nowMins >= s && nowMins < e) {
+        targetSlot = slot;
+        startMins = s;
+        endMins = e;
+        break;
+      }
+    }
+    if (!targetSlot || endMins <= startMins) return;
+
+    const pct = ((nowMins - startMins) / (endMins - startMins)) * 100;
+    const line = document.createElement('div');
+    line.className = 'calendar__now-line';
+    line.style.top = `${pct.toFixed(1)}%`;
+    line.setAttribute('aria-hidden', 'true');
+
+    const label = document.createElement('span');
+    label.className = 'calendar__now-line__label';
+    label.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    line.appendChild(label);
+
+    targetSlot.appendChild(line);
   }
 
   function setFilterAllAvailable(active) {
@@ -384,9 +578,11 @@
     return base;
   }
 
-  function buildSlotMeta(targetId, scheduleMode, day, timeStr, info, isSelected) {
-    const endTime = formatEndTime(timeStr);
-    const timeRange = `${day.date}（${day.week.replace(' · 今日', '')}）${timeStr} – ${endTime}`;
+  function buildSlotMeta(targetId, scheduleMode, day, timeStr, info, isSelected, customEndTime, spanCount) {
+    const endTime = customEndTime || formatEndTime(timeStr);
+    const span = spanCount || 1;
+    const durationSuffix = span > 1 ? `（${formatHoursText(span)}）` : '';
+    const timeRange = `${day.date}（${day.week.replace(' · 今日', '')}）${timeStr} – ${endTime}${durationSuffix}`;
     const state = isSelected ? 'selected' : info.state;
 
     if (info.state === 'booked') {
@@ -586,19 +782,23 @@
       calendarRangeLabel.textContent = formatWeekRangeLabel(days, weekOffset);
     }
 
-    // 左上角表頭
+    // 左上角表頭（明確指定 CSS Grid 座標，支援跨列合併已預約事項）
     const corner = document.createElement('div');
     corner.className = 'calendar__corner';
     corner.setAttribute('role', 'columnheader');
+    corner.style.gridColumn = '1';
+    corner.style.gridRow = '1';
     corner.textContent = '時間';
     fragment.appendChild(corner);
 
     // 7 日表頭（固定顯示 7 天）
-    days.forEach((day) => {
+    days.forEach((day, dayIdx) => {
       const header = document.createElement('div');
       header.className = `calendar__day-header${day.today ? ' calendar__day-header--today' : ''}`;
       header.setAttribute('role', 'columnheader');
       header.dataset.date = day.date;
+      header.style.gridColumn = String(dayIdx + 2);
+      header.style.gridRow = '1';
 
       const weekSpan = document.createElement('span');
       weekSpan.className = 'calendar__day-week';
@@ -612,21 +812,85 @@
       fragment.appendChild(header);
     });
 
-    // 32 個半小時列（08:00 ～ 23:30，涵蓋至 24:00）
-    TIME_SLOTS.forEach((timeStr) => {
+    // 左側 32 個半小時時間軸（08:00 ～ 23:30，涵蓋至 24:00）
+    TIME_SLOTS.forEach((timeStr, rowIdx) => {
       const isHalf = timeStr.endsWith(':30');
       const timeCell = document.createElement('div');
       timeCell.className = `calendar__time${isHalf ? ' calendar__time--half' : ''}`;
       timeCell.setAttribute('role', 'rowheader');
+      timeCell.style.gridColumn = '1';
+      timeCell.style.gridRow = String(rowIdx + 2);
       timeCell.textContent = timeStr;
       fragment.appendChild(timeCell);
+    });
 
-      days.forEach((day, dayIdx) => {
-        const info = getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, day.date);
+    // 逐日渲染時間格：同一天連續且相同的已預約事項自動合併為單一跨列區塊
+    days.forEach((day, dayIdx) => {
+      const col = dayIdx + 2;
+      const daySlots = TIME_SLOTS.map((timeStr) =>
+        getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, day.date)
+      );
+
+      let rowIdx = 0;
+      while (rowIdx < TIME_SLOTS.length) {
+        const timeStr = TIME_SLOTS[rowIdx];
+        const info = daySlots[rowIdx];
+
+        if (info.state === 'booked') {
+          let span = 1;
+          while (
+            rowIdx + span < TIME_SLOTS.length &&
+            daySlots[rowIdx + span].state === 'booked' &&
+            daySlots[rowIdx + span].label === info.label &&
+            (daySlots[rowIdx + span].sub || '') === (info.sub || '')
+          ) {
+            span += 1;
+          }
+
+          const endTime = formatEndTime(TIME_SLOTS[rowIdx + span - 1]);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.date = day.date;
+          btn.dataset.time = timeStr;
+          btn.dataset.endTime = endTime;
+          btn.dataset.span = String(span);
+          btn.style.gridColumn = String(col);
+          btn.style.gridRow = span > 1 ? `${rowIdx + 2} / span ${span}` : String(rowIdx + 2);
+          btn.className = `calendar__slot slot-booked${span > 1 ? ' slot-booked--merged' : ''}`;
+          btn.setAttribute('aria-disabled', 'true');
+
+          slotMetaMap.set(
+            btn,
+            buildSlotMeta(targetId, schedule.mode, day, timeStr, info, false, endTime, span)
+          );
+
+          const labelSpan = document.createElement('span');
+          labelSpan.className = 'calendar__slot-label';
+          labelSpan.textContent = info.label || '';
+          btn.appendChild(labelSpan);
+
+          const subSpan = document.createElement('span');
+          subSpan.className = 'calendar__slot-sub';
+          subSpan.textContent =
+            span > 1
+              ? `${timeStr}–${endTime}${info.sub ? ` · ${info.sub}` : ''}`
+              : info.sub || `${timeStr}–${endTime}`;
+          btn.appendChild(subSpan);
+
+          fragment.appendChild(btn);
+          rowIdx += span;
+          continue;
+        }
+
+        const endTime = formatEndTime(timeStr);
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.dataset.date = day.date;
         btn.dataset.time = timeStr;
+        btn.dataset.endTime = endTime;
+        btn.dataset.span = '1';
+        btn.style.gridColumn = String(col);
+        btn.style.gridRow = String(rowIdx + 2);
 
         const key = `${day.date}|${timeStr}`;
         const isSelfMode = targetId === 'self';
@@ -643,7 +907,7 @@
         }
 
         // 寫入詳細說明資料供懸浮氣泡使用
-        slotMetaMap.set(btn, buildSlotMeta(targetId, schedule.mode, day, timeStr, info, isSelected));
+        slotMetaMap.set(btn, buildSlotMeta(targetId, schedule.mode, day, timeStr, info, isSelected, endTime, 1));
 
         // 群組部分人不行：直接顯示「這段時間誰不行」的成員頭像
         if (info.state === 'partial' && Array.isArray(info.unavailable) && info.unavailable.length > 0) {
@@ -680,13 +944,15 @@
         }
 
         fragment.appendChild(btn);
-      });
+        rowIdx += 1;
+      }
     });
 
     calendarGrid.classList.toggle('is-self-mode', targetId === 'self');
     calendarGrid.classList.toggle('is-filter-available', isFilterAllAvailable && schedule.mode === 'group');
     calendarGrid.innerHTML = '';
     calendarGrid.appendChild(fragment);
+    updateCurrentTimeLine();
     hideSlotTooltip();
     updateSelectionBar();
   }
@@ -1341,6 +1607,48 @@
   initLongPressReorder(groupList);
 
   /* ------------------------------------------------------------------------
+     5.2 左側欄快速搜尋（即時篩選好友與群組名稱／ID）
+     ------------------------------------------------------------------------ */
+  const sidebarSearchInput = document.getElementById('sidebarSearchInput');
+  const sidebarSearchClearBtn = document.getElementById('sidebarSearchClearBtn');
+  const sidebarSearchEmpty = document.getElementById('sidebarSearchEmpty');
+
+  function applySidebarSearch() {
+    if (!sidebarSearchInput) return;
+    const keyword = sidebarSearchInput.value.trim().toLowerCase();
+    if (sidebarSearchClearBtn) sidebarSearchClearBtn.hidden = keyword.length === 0;
+
+    let totalVisible = 0;
+    [friendList, groupList].forEach((listEl) => {
+      if (!listEl) return;
+      const items = listEl.querySelectorAll('li');
+      items.forEach((li) => {
+        const name = (li.querySelector('.sidebar-item__name')?.textContent || '').toLowerCase();
+        const meta = (li.querySelector('.sidebar-item__meta')?.textContent || '').toLowerCase();
+        const matched = !keyword || name.includes(keyword) || meta.includes(keyword);
+        li.hidden = !matched;
+        if (matched) totalVisible += 1;
+      });
+    });
+
+    if (sidebarSearchEmpty) {
+      sidebarSearchEmpty.hidden = !keyword || totalVisible > 0;
+    }
+  }
+
+  if (sidebarSearchInput) {
+    sidebarSearchInput.addEventListener('input', applySidebarSearch);
+  }
+
+  if (sidebarSearchClearBtn && sidebarSearchInput) {
+    sidebarSearchClearBtn.addEventListener('click', () => {
+      sidebarSearchInput.value = '';
+      applySidebarSearch();
+      sidebarSearchInput.focus();
+    });
+  }
+
+  /* ------------------------------------------------------------------------
      5.5 群組挑選好友加入＋發送入群邀請通知（對方同意後即時加入群組）
      [組員對接點 - 組員 2 / 組員 3 / 組員 5]
      ------------------------------------------------------------------------ */
@@ -1631,6 +1939,18 @@
 
     updatePendingBadges();
     applyDrawerFilter();
+    // 右下角彈出 Toast 輕提示，提醒有新的群組入群邀請通知
+    const invitedNames = friendsToInvite.map((f) => f.name).join('、');
+    showToast({
+      title: '收到新的群組邀請通知',
+      message: `已邀請 ${invitedNames} 加入「${groupName}」，可前往通知抽屜確認。`,
+      actionText: '查看通知',
+      onAction: () => {
+        const receivedTab = document.querySelector('.drawer-tab[data-tab="received"]');
+        if (receivedTab) receivedTab.click();
+        toggleDrawer(true);
+      }
+    });
     // 自動切換至「收到的預約」頁籤並展開通知抽屜，方便立即確認與同意入群
     const receivedTab = document.querySelector('.drawer-tab[data-tab="received"]');
     if (receivedTab) receivedTab.click();
@@ -1754,11 +2074,11 @@
     }
     if (bookingSlotsList) {
       bookingSlotsList.innerHTML = '';
-      getSortedSelectedKeys().forEach((k) => {
-        const [d, t] = k.split('|');
+      const mergedRanges = mergeConsecutiveSlots(getSortedSelectedKeys());
+      mergedRanges.forEach((r) => {
         const chip = document.createElement('span');
         chip.className = 'slot-chip';
-        chip.textContent = `${d} ${t}–${formatEndTime(t)}`;
+        chip.textContent = `${r.date} ${r.start}–${r.end}（${r.hoursText}）`;
         bookingSlotsList.appendChild(chip);
       });
     }
@@ -1824,10 +2144,22 @@
       if (!isValid) return;
 
       // TODO [組員 2 / 組員 5]：改為呼叫後端 API 送出預約資料
+      const targetLabel = activeTargetName ? activeTargetName.textContent.trim() : '預約對象';
+      const titleText = bookingTitleInput ? bookingTitleInput.value.trim() : '預約邀請';
       if (bookingFormFeedback) {
         bookingFormFeedback.textContent = '已送出預約邀請（前端展示模式，待串接後端 API）';
         bookingFormFeedback.classList.add('is-success');
       }
+      showToast({
+        title: '已送出預約邀請',
+        message: `「${titleText}」已發送給 ${targetLabel}，等待對方確認。`,
+        actionText: '查看通知',
+        onAction: () => {
+          const sentTab = document.querySelector('.drawer-tab[data-tab="sent"]');
+          if (sentTab) sentTab.click();
+          toggleDrawer(true);
+        }
+      });
     });
   }
 
@@ -2009,6 +2341,31 @@
       updatePendingBadges();
     });
   }
+
+  // 預留對外 UI 通知 API（供組員 2／5 收到即時邀請推播時呼叫右下角 Toast）
+  window.ShijianUI = {
+    showToast,
+    notifyInvite({ sender = '好友', subject = '向你發送了一則新邀請', type = 'booking' } = {}) {
+      const titleMap = {
+        booking: '收到新的預約邀請',
+        'group-invite': '收到新的群組邀請',
+        'friend-invite': '收到新的好友邀請'
+      };
+      showToast({
+        title: titleMap[type] || '收到新邀請',
+        message: `${sender}：${subject}`,
+        actionText: '立即查看',
+        onAction: () => {
+          const receivedTab = document.querySelector('.drawer-tab[data-tab="received"]');
+          if (receivedTab) receivedTab.click();
+          toggleDrawer(true);
+        }
+      });
+    }
+  };
+
+  // 每分鐘自動更新今日當前時間線位置
+  window.setInterval(updateCurrentTimeLine, 60000);
 
   // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
   renderGroupMembersBar(currentTargetId);
