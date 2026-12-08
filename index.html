@@ -244,6 +244,17 @@
                 <button type="button" class="btn btn-secondary btn-icon" id="nextWeekBtn" aria-label="下一週">›</button>
               </div>
               <button type="button" class="btn btn-secondary" id="todayBtn">本週</button>
+              <button
+                type="button"
+                id="filterAllAvailableBtn"
+                class="btn btn-secondary calendar-filter-btn"
+                aria-pressed="false"
+                title="一鍵凸顯全員可約時段，淡化其他時段"
+              >
+                <span class="calendar-filter-btn__dot" aria-hidden="true"></span>
+                <span>凸顯全員可約</span>
+              </button>
+              <span id="selfEditHint" class="calendar-mode-hint" hidden>✎ 點擊或拖曳格子可切換忙碌／空閒</span>
             </div>
 
             <ul class="calendar-legend" aria-label="時段狀態說明">
@@ -332,11 +343,19 @@
             </button>
           </div>
 
+          <!-- 通知類型篩選膠囊 -->
+          <div class="drawer-filters" id="drawerFilterBar" role="group" aria-label="通知類型篩選">
+            <button type="button" class="drawer-filter-pill is-active" data-filter-type="all" aria-pressed="true">全部</button>
+            <button type="button" class="drawer-filter-pill" data-filter-type="booking" aria-pressed="false">預約申請</button>
+            <button type="button" class="drawer-filter-pill" data-filter-type="group-invite" aria-pressed="false">群組邀請</button>
+            <button type="button" class="drawer-filter-pill" data-filter-type="friend-invite" aria-pressed="false">好友邀請</button>
+          </div>
+
           <div class="notification-drawer__body" id="requestList">
             <!-- 頁籤 1：收到的預約（需審核） -->
             <div id="tabPanelReceived" class="drawer-panel is-active" role="tabpanel" data-tab-panel="received">
               <!-- 卡片 1：待確認 + 超過 40 字長文字防呆測試 -->
-              <article class="request-card" data-request-id="req-101">
+              <article class="request-card" data-request-id="req-101" data-request-type="booking">
                 <div class="request-card__top">
                   <div class="request-card__sender">
                     <span class="avatar avatar--teal" aria-hidden="true">B</span>
@@ -360,7 +379,7 @@
               </article>
 
               <!-- 卡片 2：待確認 -->
-              <article class="request-card" data-request-id="req-102">
+              <article class="request-card" data-request-id="req-102" data-request-type="booking">
                 <div class="request-card__top">
                   <div class="request-card__sender">
                     <span class="avatar avatar--amber" aria-hidden="true">C</span>
@@ -383,7 +402,7 @@
               </article>
 
               <!-- 卡片 3：已處理（.is-processed 弱化操作鈕範例） -->
-              <article class="request-card is-processed" data-request-id="req-103">
+              <article class="request-card is-processed" data-request-id="req-103" data-request-type="booking">
                 <div class="request-card__top">
                   <div class="request-card__sender">
                     <span class="avatar avatar--rose" aria-hidden="true">D</span>
@@ -408,7 +427,7 @@
 
             <!-- 頁籤 2：發出的預約（僅檢視對方回覆狀態：待確認 / 已接受 / 已拒絕） -->
             <div id="tabPanelSent" class="drawer-panel" role="tabpanel" data-tab-panel="sent">
-              <article class="request-card" data-request-id="req-201">
+              <article class="request-card" data-request-id="req-201" data-request-type="booking">
                 <div class="request-card__top">
                   <div class="request-card__sender">
                     <span class="avatar avatar--group" aria-hidden="true">軟</span>
@@ -426,7 +445,7 @@
                 <p class="request-card__note">等待其他組員確認本週六下午是否全員可參與。</p>
               </article>
 
-              <article class="request-card" data-request-id="req-202">
+              <article class="request-card" data-request-id="req-202" data-request-type="booking">
                 <div class="request-card__top">
                   <div class="request-card__sender">
                     <span class="avatar avatar--teal" aria-hidden="true">B</span>
@@ -445,7 +464,7 @@
                 <p class="request-card__note">對方已接受預約並同步顯示於雙方行事曆。</p>
               </article>
 
-              <article class="request-card" data-request-id="req-203">
+              <article class="request-card" data-request-id="req-203" data-request-type="booking">
                 <div class="request-card__top">
                   <div class="request-card__sender">
                     <span class="avatar avatar--amber" aria-hidden="true">C</span>
@@ -710,6 +729,17 @@
         </div>
       </form>
     </div>
+  </div>
+
+  <!-- 時間格懸浮詳情說明氣泡（置於捲動容器外避免裁切） -->
+  <div id="slotDetailTooltip" class="slot-tooltip" role="tooltip" aria-hidden="true">
+    <div class="slot-tooltip__header">
+      <span class="slot-tooltip__time" id="slotTooltipTime"></span>
+      <span class="slot-tooltip__badge" id="slotTooltipBadge"></span>
+    </div>
+    <p class="slot-tooltip__title" id="slotTooltipTitle"></p>
+    <p class="slot-tooltip__desc" id="slotTooltipDesc"></p>
+    <p class="slot-tooltip__hint" id="slotTooltipHint"></p>
   </div>
 
   <!-- 輕量 UI 互動腳本（可由各功能組員依標註對接點自由修改／串接 API） -->

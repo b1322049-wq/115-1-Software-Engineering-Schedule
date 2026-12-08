@@ -231,6 +231,54 @@ body {
   white-space: nowrap;
 }
 
+/* 群組工具列「一鍵凸顯全員可約」篩選開關 */
+.calendar-filter-btn {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+  gap: 7px;
+}
+
+.calendar-filter-btn__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--slot-available-border);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.calendar-filter-btn.is-active {
+  background-color: var(--slot-available-bg);
+  border-color: var(--slot-available-border);
+  color: var(--slot-available-text);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
+.calendar-filter-btn.is-active .calendar-filter-btn__dot {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+/* 我的時間表模式提示膠囊 */
+.calendar-mode-hint {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-main);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.calendar-mode-hint[hidden],
+.calendar-filter-btn[hidden] {
+  display: none;
+}
+
 .calendar-legend {
   display: flex;
   flex-wrap: wrap;
