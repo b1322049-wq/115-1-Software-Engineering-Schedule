@@ -7,3 +7,5 @@
 **/*.db
 **/*.db-*
 **/*.db.*.bak
+backend/test-artifacts/
+.browser-tests/

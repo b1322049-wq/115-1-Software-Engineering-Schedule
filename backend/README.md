@@ -11,10 +11,12 @@ backend/
 ├── accounts.py                 # 帳號模組對接 adapter，集中來源與接口
 ├── api.py                      # JSON API、權限與交易操作
 ├── database.py                 # schema v1、資料約束、遷移備份
+├── frontend.py                 # 同源 /schedule 與指定靜態資產
+├── static/                     # 正式模式的 client.js、integration.css
 ├── requirements.txt            # 引用帳號模組的 Flask 依賴
 └── tests/
     ├── __main__.py             # 執行後端及原帳號測試
-    ├── test_api.py             # 原有 22 項後端測試移到這裡
+    ├── test_api.py             # 25 項 API、遷移與前端入口測試
     └── test_accounts_boundary.py # 2 項獨立運作／共用登入測試
 ```
 
@@ -27,9 +29,9 @@ backend/
 .\.venv-backend\Scripts\python.exe -m backend
 ```
 
-開啟 `http://127.0.0.1:5000` 使用原帳號頁面；JSON API 在 `/api`。只啟動這一個服務即可共用資料庫、cookie 與 Session。
+開啟 `http://127.0.0.1:5000` 使用原帳號頁面，登入後點「開啟我的排程」進入 `/schedule`。JSON API 在 `/api`，只啟動這一個服務即可共用資料庫、cookie 與 Session。直接開啟 index.html 仍是原本的 mock 展示。
 
-全部 29 項測試（後端 24 項＋原帳號 5 項）：
+全部 32 項測試（後端 27 項＋原帳號 5 項）：
 
 ```powershell
 .\.venv-backend\Scripts\python.exe -m backend.tests
@@ -50,4 +52,4 @@ backend/
 
 詳見 [分工與登入對接](../docs/backend/05-分工與登入對接.md)。Google 登入尚未實作；沒有 Google 憑證時，本機登入與現有功能可正常運作。Google 的憑證驗證與登入流程仍由帳號組員負責。
 
-排程 UI 目前仍使用 mock，尚未完成真實 ID／API 串接。
+`/schedule` 已接真實 ID、好友／群組、行程與預約；瀏覽器三帳號驗證與操作方式見 [整合操作與驗證](../docs/backend/06-前端整合操作與驗證.md)。Google 尚未啟用，側欄排序與好友備註不在此批實作範圍。

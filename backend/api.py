@@ -348,6 +348,36 @@ def register_backend(app, db, me):
             event_id = result.lastrowid
         return ok(event_json(get_event(event_id)), 201)
 
+    @api.patch('/events/slots')
+    def edit_event_slots():
+        """原有拖曳忙碌／空閒的一次性交易，保留未被清除的行程片段。"""
+        value = payload(('states',))['states']
+        if not isinstance(value, list) or not 1 <= len(value) <= 896:
+            fail(400, 'VALIDATION_ERROR', '請提供 1～896 個時段狀態。')
+        states = {}
+        for item in value:
+            if not isinstance(item, dict) or set(item) != {'date', 'time', 'busy'} or type(item['busy']) is not bool:
+                fail(400, 'VALIDATION_ERROR', '時段需包含 date、time 與布林 busy。')
+            states[slot_interval(item['date'], item['time'])] = item['busy']
+        with write():
+            # Validate every busy slot before clearing or splitting anything.
+            assert_free([uid()], [interval for interval, busy_value in states.items() if busy_value], include_events=False)
+            now = stamp()
+            for (start, end), busy_value in sorted(states.items()):
+                existing = rows('SELECT * FROM calendar_events WHERE owner=? AND start_at<? AND end_at>?', (uid(), end, start))
+                if busy_value:
+                    if not existing:
+                        db().execute('INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+                                     (uid(), '個人忙碌', start, end, now, now))
+                else:
+                    for event in existing:
+                        db().execute('DELETE FROM calendar_events WHERE id=?', (event['id'],))
+                        for left, right in ((event['start_at'], start), (end, event['end_at'])):
+                            if left < right:
+                                db().execute('INSERT INTO calendar_events(owner,title,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+                                             (uid(), event['title'], left, right, event['created_at'], now))
+        return ok({'updatedSlots': len(states)})
+
     @api.route('/events/<int:event_id>', methods=['GET', 'PATCH', 'DELETE'])
     def event_by_id(event_id):
         if request.method == 'GET':

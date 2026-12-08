@@ -1,6 +1,6 @@
 # 時監：資料庫與 API 規格
 
-版本：0.3｜日期：2026-12-08｜狀態：本文件的 JSON API 與 v1 schema 已實作，程式集中在 backend/；第 6 節前端修改清單尚未執行。執行與驗證結果見 [進度文件](04-後端執行與進度.md)。
+版本：0.4｜日期：2026-12-08｜狀態：JSON API、v1 schema 與第 6 節前端對接已實作。/schedule 使用真實資料，靜態 index.html 保留 mock；見 [整合驗證](06-前端整合操作與驗證.md)。
 
 責任與差異見 [後端整合規格](01-後端整合規格.md)，驗收見 [測試文件](03-測試與驗收文件.md)。本文件採用 P01～P10 基線；與既有預約規格不同之處需共同對齊。
 
@@ -158,6 +158,20 @@ Event：`{id,ownerId,title,startAt,endAt,createdAt,updatedAt}`。
 
 個人行程彼此可重疊，查詢以聯集計算忙碌；新增／修改若與本人已 accepted 的預約重疊則 409。新增行程與預約確認需採相同寫入交易策略，避免競爭後產生衝突。新增忙碌可能使既有 pending 預約無法接受，回覆時再次驗證。
 
+#### 拖曳多格儲存：PATCH /api/events/slots
+
+這是支援原有「我的時間表」拖曳忙碌／空閒的整合擴充，不取代上述 CRUD。需登入與 X-CSRF-Token。
+
+```json
+{"states":[{"date":"2026-12-09","time":"14:00","busy":true},{"date":"2026-12-09","time":"14:30","busy":false}]}
+```
+
+- 接受 1～896 筆 date/time/布林 busy，同一格重複時採最後一筆；時間限制同 booking slots。
+- 同一 BEGIN IMMEDIATE 交易先檢查所有 busy=true 是否撞本人 accepted 預約；衝突 409、整批不變更。
+- busy=true 新增本人半小時「個人忙碌」；已被本人行程覆蓋則不重複新增。
+- busy=false 只移除該半小時覆蓋的本人行程，保留原本其餘區間、標題與建立時間，必要時拆成兩筆；不會刪除其他人或預約資料。
+- 回 200 `data: {updatedSlots: 去重後格數}`；任何失敗全交易回滾。拖曳於 mouseup 送出，鍵盤切換則即時送出；失敗重新載入資料顯示錯誤。
+
 ### 5.3 好友、群組與邀請（D04）
 
 | 方法／路徑 | 請求 | 成功結果與權限 |
@@ -252,9 +266,9 @@ Booking 回應：
 - busy 是各成員個人行程與 accepted 預約 slots 的聯集，合併重疊／相鄰區間並排序，裁切到查詢範圍。只回時間，不回他人行程標題、contact、note。
 - 此 endpoint 僅提供授權資料，不代表組員 4 的共同空閒演算法或 UI 已完成；後端不新增另一套共同時間計算。
 
-## 6. 前端資料層後續修改清單
+## 6. 已實作的前端資料層對接
 
-本階段不修改 JS；以下是未來串接必做事項。
+`backend/frontend.py` 僅在 /schedule 注入 backend/static/client.js；以下對接由該 adapter 與原 JS 的 live 分支處理，沒有重寫原 HTML／CSS。直接開 index.html 不載入 adapter，維持原 mock。
 
 1. fetch `/api/session`，未登入顯示登入入口；取得 token 與 User，替換固定 CURRENT_USER。
 2. `request()` 加 X-CSRF-Token，成功讀 json.data，失敗讀 json.error.message；401 引導登入、403 顯示原因，不吞掉錯誤。
@@ -263,7 +277,7 @@ Booking 回應：
    現有 `upsertBookingCard()` 只更新整體狀態，須一起更新個別回覆；`rebuildAcceptedBookingSlots()` 的 parties 目前只有 sender／target，須加入 participants.userId，才能在群組成員個人檢視標出共同預約。
 5. 好友／群組列表與成員、ID、日期改用 API 與真實當週；行程寫入透過 events API；mock 日曆資料不能混入正式忙碌結果。
 6. 入群通知另接 invitations API。側欄刪好友與刪群組依 endpoint 權限顯示，不能只刪 DOM。
-7. 在 API 與雙帳號驗收通過、資料層完成後才關 USE_MOCK；保留可明確辨識的 mock 展示方式，不在正式錯誤時悄悄退回假資料。
+7. USE_MOCK 由是否存在 ShijianBackend adapter 決定：/schedule 為 false，靜態展示為 true；正式連線錯誤不退回假資料。已有三帳號瀏覽器驗證。
 
 ## 7. 待落實與風險
 

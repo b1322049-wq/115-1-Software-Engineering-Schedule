@@ -2,6 +2,7 @@
 from .accounts import create_account_app, shared_accessors
 from .api import register_backend
 from .database import migrate
+from .frontend import register_frontend
 
 
 def create_app(config=None):
@@ -14,4 +15,5 @@ def create_app(config=None):
     with app.app_context():
         migrate(get_db())
     register_backend(app, get_db, get_current_user)
+    register_frontend(app)
     return app

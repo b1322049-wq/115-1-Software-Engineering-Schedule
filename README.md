@@ -67,7 +67,7 @@
 
 ## 快速預覽
 
-後端整合分支已沿用帳號模組加入 SQLite 行程／多人預約 API；啟動方式、29 項測試結果與尚待串接項目見 [後端執行與進度](docs/backend/04-後端執行與進度.md)。以下是原本的前端 mock 預覽方式；直接開啟 index.html 不代表已連接後端。
+整合分支已完成 SQLite 行程／多人預約 API 與正式 `/schedule` 對接。從根目錄執行 `.\.venv-backend\Scripts\python.exe -m backend`，開啟 `http://127.0.0.1:5000` 註冊／登入，再點「開啟我的排程」。32 項 Python 測試、三帳號瀏覽器驗證與操作說明見 [前端整合操作與驗證](docs/backend/06-前端整合操作與驗證.md)。以下是保留的前端 mock 預覽方式；直接開啟 index.html 不會連接後端。
 
 本專案前端為純原生 HTML5 + CSS3 + Vanilla JS，無須安裝建置工具即可檢視：
 

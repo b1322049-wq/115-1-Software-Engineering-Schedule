@@ -53,7 +53,7 @@ python3 -m venv .venv
 ## 目前範圍
 
 Google 登入尚未實作，需要設定 OAuth 憑證與回呼網址。Email 在這版只是本機登入名稱，沒有驗證信或寄信功能。
-蔡勁宏的個人行程、預約與參與者回覆、授權忙碌區間 JSON API 已拆到根目錄 [backend/](../backend/README.md)，本資料夾保留帳號／好友／群組模組。上面的 start.bat／app.py 是本模組獨立入口；全專案整合請在根目錄執行 `python -m backend`。原排程 UI 仍使用 mock，執行與進度見 [後端執行與進度](../docs/backend/04-後端執行與進度.md)。
+蔡勁宏的個人行程、預約與參與者回覆、授權忙碌區間 JSON API 已拆到根目錄 [backend/](../backend/README.md)，本資料夾保留帳號／好友／群組模組。上面的 start.bat／app.py 是本模組獨立入口；全專案整合請在根目錄執行 `python -m backend`，登入後點「開啟我的排程」進入正式 /schedule。靜態 index.html 保留 mock，見 [整合操作與驗證](../docs/backend/06-前端整合操作與驗證.md)。
 尚未實作忘記密碼、登入速率限制、轉移群組擁有者或正式部署；目前僅監聽本機位址，供開發展示。
 沒有登入 GitHub，也沒有自動推送程式。
 
@@ -81,7 +81,7 @@ Google 登入尚未實作，需要設定 OAuth 憑證與回呼網址。Email 在
 
 ## 與組員整合
 
-原有畫面繼續使用伺服器產生 HTML；本模組透過 app.extensions 提供 get_db／get_current_user，並支援整合入口指定 EXTERNAL_AUTH_PREFIXES。直接啟動本資料夾不會載入 `/api` 或後端 migration；由 `python -m backend` 組裝時才在同一 app、users 與 Session 上提供 JSON API。預約三條路徑保留，但成功回應使用 `data`、錯誤使用 `error.code/message`，前端需配合。詳見 [分工與登入對接](../docs/backend/05-分工與登入對接.md)。尚未關閉 `js/booking-api.js` 的 mock。
+原有畫面繼續使用伺服器產生 HTML；本模組透過 app.extensions 提供 get_db／get_current_user，並支援整合入口指定 EXTERNAL_AUTH_PREFIXES。直接啟動本資料夾不會載入 `/api` 或後端 migration；由 `python -m backend` 組裝時才在同一 app、users 與 Session 上提供 JSON API 和 /schedule。預約三條路徑保留，前端 adapter 已處理 `data`、`error.code/message` 與 CSRF。詳見 [分工與登入對接](../docs/backend/05-分工與登入對接.md)。
 Google 登入後續應驗證服務端回傳憑證，將 Google 的穩定帳號識別碼對應到本機使用者，不能只相信前端傳來的 Email。
 
 Flask 文件：https://flask.palletsprojects.com/en/stable/quickstart/

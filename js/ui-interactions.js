@@ -12,8 +12,12 @@
  *
  * 所有標註 [組員對接點] 的區塊皆預留給各功能組員替換為真實業務邏輯與後端 API
  */
-(function () {
+(async function () {
   'use strict';
+
+  // 蔡勁宏：只在 /schedule 啟用對接；先載入 Session，避免用示範身分送出資料。
+  const live = window.ShijianBackend;
+  if (live) await live.ready;
 
   const htmlEl = document.documentElement;
 
@@ -21,8 +25,8 @@
      0. 週次日期計算、時間軸常數與群組成員定義（08:00 ～ 24:00，30 分鐘區間）
      [組員對接點 - 組員 3 / 組員 5]
      ------------------------------------------------------------------------ */
-  const BASE_MONDAY = new Date(2026, 10, 30); // 2026-11-30（週一）
-  const TODAY_STR = '2026-12-02';
+  const BASE_MONDAY = live ? new Date(`${live.monday}T12:00:00`) : new Date(2026, 10, 30);
+  const TODAY_STR = live ? live.today : '2026-12-02';
   const WEEK_NAMES = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
 
   const MEMBERS = {
@@ -248,11 +252,11 @@
     };
   }
 
-  let currentTargetId = 'g-se-team';
+  let currentTargetId = live ? 'self' : 'g-se-team';
   let currentWeekOffset = 0;
   let isFilterAllAvailable = false;
   // 以 "YYYY-MM-DD|HH:MM" 保存選取狀態，支援跨週（本週／下週／下下週）保留多選
-  const selectedSlotKeys = new Set(['2026-12-02|14:00', '2026-12-02|14:30']);
+  const selectedSlotKeys = new Set(live ? [] : ['2026-12-02|14:00', '2026-12-02|14:30']);
   // 「我的時間表」手動拖曳覆寫的忙碌／空閒狀態："YYYY-MM-DD|HH:MM" -> 'busy' | 'available'
   const selfSlotOverrides = new Map();
   // 每個時間格 DOM 對應的詳細說明資料（供懸浮氣泡使用）
@@ -503,8 +507,9 @@
     calendarGrid.querySelectorAll('.calendar__now-line').forEach((el) => el.remove());
 
     const now = new Date();
-    const h = now.getHours();
-    const m = now.getMinutes();
+    const taipei = live ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number) : null;
+    const h = taipei ? taipei[0] : now.getHours();
+    const m = taipei ? taipei[1] : now.getMinutes();
     if (h < 8 || h >= 24) return;
 
     const nowMins = h * 60 + m;
@@ -558,6 +563,11 @@
   }
 
   function getEffectiveSlotInfo(targetId, dayIdx, timeStr, weekOffset, dateIso) {
+    if (live) {
+      const booking = getAcceptedBookingSlot(targetId, `${dateIso}|${timeStr}`);
+      if (booking) return booking;
+      return live.slotInfo(targetId, dateIso, timeStr, weekOffset);
+    }
     const schedule = MOCK_SCHEDULES[targetId] || MOCK_SCHEDULES['u-b'];
     const base = schedule.getSlot(dayIdx, timeStr, weekOffset);
     const key = `${dateIso}|${timeStr}`;
@@ -795,6 +805,20 @@
 
   function renderCalendar(targetId, weekOffset) {
     if (!calendarGrid) return;
+    if (live) {
+      live.activeOffset = weekOffset;
+      if (!live.hasWeek(weekOffset)) {
+        calendarGrid.inert = true;
+        if (calendarRangeLabel) calendarRangeLabel.textContent = '正在載入這週的時間表…';
+        live.loadWeek(weekOffset).then(() => {
+          if (currentWeekOffset === weekOffset) renderCalendar(currentTargetId, weekOffset);
+        }).catch(error => {
+          if (calendarRangeLabel) calendarRangeLabel.textContent = '載入失敗，請切換週次重試';
+          showToast({ title: '載入失敗', message: error.message });
+        }).finally(() => { if (currentWeekOffset === weekOffset) calendarGrid.inert = false; });
+        return;
+      }
+    }
     const schedule = MOCK_SCHEDULES[targetId] || MOCK_SCHEDULES['u-b'];
     const days = getWeekDays(weekOffset);
     const fragment = document.createDocumentFragment();
@@ -1077,6 +1101,7 @@
         event.preventDefault();
         const nextState = slot.classList.contains('slot-busy') ? 'available' : 'busy';
         applySelfSlotState(slot, nextState);
+        if (live) persistSelfEdits();
         showSlotTooltip(slot);
         return;
       }
@@ -1095,6 +1120,7 @@
 
   window.addEventListener('mouseup', () => {
     isDraggingSlots = false;
+    if (live) persistSelfEdits();
   });
 
   if (clearSelectionBtn) {
@@ -1187,6 +1213,10 @@
     const targetName = nameEl ? nameEl.textContent.trim() : '';
 
     currentTargetId = targetId;
+    if (live && inviteToGroupBtn) {
+      const group = live.groups.find(group => group.id === targetId);
+      inviteToGroupBtn.hidden = !group || group.ownerId !== live.user.id;
+    }
     // 切換對象時清空前一位的選取
     selectedSlotKeys.clear();
 
@@ -1377,10 +1407,13 @@
     if (!sidebarContextMenu) return;
     contextTargetItem = item;
     const isGroup = item.dataset.viewType === 'group';
+    const canManage = !live || !isGroup || live.groups.find(group => group.id === item.dataset.targetId)?.ownerId === live.user.id;
+    if (ctxRenameBtn) ctxRenameBtn.hidden = live ? (!isGroup || !canManage) : false;
     if (ctxInviteGroupBtn) {
-      ctxInviteGroupBtn.hidden = !isGroup;
+      ctxInviteGroupBtn.hidden = !isGroup || !canManage;
     }
     if (ctxDeleteBtn) {
+      ctxDeleteBtn.hidden = !canManage;
       ctxDeleteBtn.textContent = isGroup ? '✕ 刪除群組' : '✕ 刪除聯絡人';
     }
 
@@ -1454,6 +1487,17 @@
       closeContextMenu();
       if (!contextTargetItem) return;
 
+      if (live) {
+        const item = contextTargetItem;
+        const resource = item.dataset.viewType === 'group' ? 'groups' : 'friends';
+        ctxDeleteBtn.disabled = true;
+        live.request('DELETE', `/${resource}/${encodeURIComponent(item.dataset.targetId)}`)
+          .then(refreshLiveView)
+          .catch(error => showToast({ title: '刪除失敗', message: error.message }))
+          .finally(() => { ctxDeleteBtn.disabled = false; contextTargetItem = null; });
+        return;
+      }
+
       const wasActive = contextTargetItem.classList.contains('is-active');
       const targetId = contextTargetItem.dataset.targetId;
       const listItem = contextTargetItem.closest('li');
@@ -1507,6 +1551,16 @@
         return;
       }
 
+      if (live) {
+        const item = contextTargetItem;
+        live.formAction(renameTargetForm, async () => {
+          if (!item || item.dataset.viewType !== 'group') throw new Error('好友使用本人設定的名稱。');
+          await live.request('PATCH', `/groups/${encodeURIComponent(item.dataset.targetId)}`, { name: newName });
+          await refreshLiveView(); toggleRenameModal(false);
+        });
+        return;
+      }
+
       if (contextTargetItem) {
         const nameEl = contextTargetItem.querySelector('.sidebar-item__name');
         const avatarEl = contextTargetItem.querySelector('.avatar');
@@ -1545,7 +1599,8 @@
     }
     addFriendModal.classList.toggle('is-open', open);
     addFriendModal.setAttribute('aria-hidden', String(!open));
-    if (open && friendNameInput) friendNameInput.focus();
+    if (open && live && friendIdInput) friendIdInput.focus();
+    else if (open && friendNameInput) friendNameInput.focus();
   }
 
   if (addFriendBtn) addFriendBtn.addEventListener('click', () => toggleAddFriendModal(true));
@@ -1571,6 +1626,16 @@
   if (addFriendForm && friendList) {
     addFriendForm.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (live) {
+        live.formAction(addFriendForm, async () => {
+          const targetId = friendIdInput.value.trim().replace(/^@/, '').toUpperCase();
+          if (!targetId) throw new Error('請輸入對方的 SJ- 使用者 ID。');
+          await live.request('POST', '/invitations', { targetId });
+          await refreshLiveView(); toggleAddFriendModal(false);
+          showToast({ title: '好友邀請已送出', message: '對方接受後才會加入好友清單。' });
+        });
+        return;
+      }
       const rawName = friendNameInput ? friendNameInput.value.trim() : '';
       if (!rawName) {
         if (friendNameInput) {
@@ -1624,8 +1689,10 @@
   }
 
   // 啟用左側「個人好友」與「群組時間表」長按拖曳排序（順序插入，非兩者交換）
-  initLongPressReorder(friendList);
-  initLongPressReorder(groupList);
+  if (!live) {
+    initLongPressReorder(friendList);
+    initLongPressReorder(groupList);
+  }
 
   /* ------------------------------------------------------------------------
      5.2 左側欄快速搜尋（即時篩選好友與群組名稱／ID）
@@ -1981,6 +2048,26 @@
   if (groupInviteForm) {
     groupInviteForm.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (live) {
+        live.formAction(groupInviteForm, async () => {
+          let groupId = groupModalTargetId;
+          if (groupModalMode === 'create') {
+            const group = await live.request('POST', '/groups', { name: groupNameInput.value.trim() });
+            groupId = group.id;
+            // 建組成功後若部分邀請失敗，重試只補邀請，避免建立第二個群組。
+            groupModalMode = 'invite'; groupModalTargetId = groupId; groupModalTargetName = group.name;
+            groupNameField.hidden = true;
+          }
+          const selected = [...groupFriendPickerList.querySelectorAll('input[name="inviteFriend"]:checked:not(:disabled)')];
+          for (const checkbox of selected) {
+            await live.request('POST', '/invitations', { targetId: checkbox.value, groupId });
+            checkbox.checked = false;
+          }
+          await refreshLiveView(); toggleGroupInviteModal(false);
+          showToast({ title: '群組已更新', message: '受邀好友接受後會加入成員清單。' });
+        });
+        return;
+      }
       let isValid = true;
 
       let targetGroupId = groupModalTargetId;
@@ -2426,6 +2513,19 @@
 
       const action = actionBtn.dataset.action;
 
+      if (live && card.dataset.requestType !== 'booking') {
+        if (card.dataset.pending === 'true') return;
+        card.dataset.pending = 'true';
+        card.querySelectorAll('[data-action]').forEach(button => { button.disabled = true; });
+        live.request('PATCH', `/invitations/${encodeURIComponent(card.dataset.requestId)}`, { action })
+          .then(refreshLiveView)
+          .catch(error => {
+            showToast({ title: '回覆失敗', message: error.message });
+            card.querySelectorAll('[data-action]').forEach(button => { button.disabled = false; });
+          }).finally(() => { delete card.dataset.pending; });
+        return;
+      }
+
       // [組員 2] 預約申請：先呼叫 API，成功後才更新卡片與行事曆；失敗則恢復按鈕
       if ((card.dataset.requestType || 'booking') === 'booking' && window.BookingAPI) {
         if (card.dataset.pending === 'true') return;
@@ -2435,7 +2535,8 @@
 
         window.BookingAPI.reviewBooking(card.dataset.requestId, action)
           .then((booking) => {
-            applyReviewResult(card, action);
+            if (live) applyLiveBookingState(card, booking);
+            else applyReviewResult(card, action);
             onBookingReviewed(booking);
           })
           .catch((err) => {
@@ -2526,6 +2627,7 @@
       </div>` : ''}
     `;
     setCardStatus(card, booking.status);
+    if (live) applyLiveBookingState(card, booking);
     return card;
   }
 
@@ -2534,8 +2636,12 @@
     const panel = document.getElementById(box === 'received' ? 'tabPanelReceived' : 'tabPanelSent');
     if (!panel) return false;
     const existing = Array.from(panel.querySelectorAll('.request-card'))
-      .find((el) => el.dataset.requestId === booking.id);
+      .find((el) => (el.dataset.requestType || 'booking') === 'booking' && el.dataset.requestId === booking.id);
     if (existing) {
+      if (live) {
+        if (existing.dataset.pending !== 'true') existing.replaceWith(buildBookingCard(booking, box));
+        return false;
+      }
       if (existing.dataset.pending !== 'true') setCardStatus(existing, booking.status);
       return false;
     }
@@ -2554,7 +2660,7 @@
         const other = b.sender.id === me ? b.target : b.sender;
         const entry = {
           label: b.title,
-          parties: [b.sender.id, b.target.id],
+          parties: [b.sender.id, b.target.id, ...(b.participants || []).map(participant => participant.userId)],
           otherName: other.name || other.id
         };
         b.slots.forEach((s) => {
@@ -2573,9 +2679,12 @@
     if (bookingSyncInFlight) return bookingSyncInFlight;
     bookingSyncInFlight = Promise.all([
       window.BookingAPI.listBookings('received'),
-      window.BookingAPI.listBookings('sent')
+      window.BookingAPI.listBookings('sent'),
+      live ? live.refresh(currentWeekOffset) : Promise.resolve(),
+      live ? Promise.all([live.request('GET', '/invitations?box=received'), live.request('GET', '/invitations?box=sent')]) : Promise.resolve(null)
     ])
-      .then(([received, sent]) => {
+      .then(([received, sent, _, invitations]) => {
+        if (live) { syncLiveModel(); renderLiveInvitations(invitations); }
         const newIncoming = [];
         // 清單是新的在前；從舊到新 prepend，最新的才會在最上面
         received.slice().reverse().forEach((b) => {
@@ -2583,7 +2692,7 @@
         });
         sent.slice().reverse().forEach((b) => upsertBookingCard(b, 'sent'));
 
-        if (rebuildAcceptedBookingSlots(received.concat(sent))) {
+        if (rebuildAcceptedBookingSlots(received.concat(sent)) || live) {
           renderCalendar(currentTargetId, currentWeekOffset);
         }
         updatePendingBadges();
@@ -2600,6 +2709,10 @@
         }
       })
       .catch((err) => {
+        if (live) {
+          showToast({ title: '同步失敗', message: err.message });
+          throw err;
+        }
         console.warn('[預約] 同步失敗：', err.message);
       })
       .finally(() => {
@@ -2610,6 +2723,14 @@
 
   // 審核成功後：更新行事曆並提示
   function onBookingReviewed(booking) {
+    if (live) {
+      refreshLiveView().catch(() => {});
+      showToast({
+        title: booking.status === 'pending' ? '已回覆，等待其他成員' : (booking.status === 'accepted' ? '預約已成立' : '預約已拒絕'),
+        message: booking.status === 'pending' ? '全員接受後才會加入共同預約。' : `「${booking.title}」狀態已更新。`
+      });
+      return;
+    }
     if (booking.status === 'accepted') {
       syncBookings();
       showToast({
@@ -2646,14 +2767,137 @@
     }
   };
 
+  // 蔡勁宏：正式資料同步鉤子。資料請求與日期換算集中於 backend/static/client.js。
+  function syncLiveModel() {
+    if (!live) return;
+    Object.keys(MOCK_SCHEDULES).forEach(key => delete MOCK_SCHEDULES[key]);
+    Object.keys(GROUP_MEMBERS).forEach(key => delete GROUP_MEMBERS[key]);
+    function schedule(id, mode) {
+      MOCK_SCHEDULES[id] = { mode, defaultSelected: [], getSlot(day, clock, offset) {
+        return live.slotInfo(id, getWeekDays(offset)[day].date, clock, offset);
+      } };
+    }
+    schedule('self', 'self');
+    live.friends.forEach(friend => schedule(friend.id, 'person'));
+    live.groups.forEach(group => { GROUP_MEMBERS[group.id] = group.members; schedule(group.id, 'group'); });
+    if (!MOCK_SCHEDULES[currentTargetId]) { currentTargetId = 'self'; selectedSlotKeys.clear(); }
+    function fill(list, items, type) {
+      list.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement('li'); empty.className = 'live-empty';
+        empty.textContent = type === 'person' ? '尚無好友，請使用 ID 發送邀請。' : '尚未加入群組。';
+        list.appendChild(empty);
+      }
+      items.forEach(item => {
+        const li = document.createElement('li'); const button = document.createElement('button');
+        button.type = 'button'; button.className = 'sidebar-item'; button.dataset.viewType = type; button.dataset.targetId = item.id;
+        const avatar = document.createElement('span'); avatar.className = type === 'group' ? 'avatar avatar--group' : 'avatar';
+        avatar.textContent = item.name.charAt(0); avatar.setAttribute('aria-hidden', 'true');
+        const info = document.createElement('span'); info.className = 'sidebar-item__info';
+        const name = document.createElement('span'); name.className = 'sidebar-item__name'; name.textContent = item.name;
+        const meta = document.createElement('span'); meta.className = 'sidebar-item__meta';
+        meta.textContent = type === 'group' ? `${item.memberCount} 位成員 · 共同空檔` : item.id;
+        info.append(name, meta); button.append(avatar, info); li.appendChild(button); list.appendChild(li);
+      });
+    }
+    fill(friendList, live.friends, 'person'); fill(groupList, live.groups, 'group');
+    appSidebar.querySelectorAll('.sidebar-item').forEach(button => {
+      const active = button.dataset.targetId === currentTargetId;
+      button.classList.toggle('is-active', active);
+      if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+    });
+    const current = appSidebar.querySelector('.sidebar-item.is-active');
+    if (activeTargetName) activeTargetName.textContent = current?.querySelector('.sidebar-item__name')?.textContent || '我的時間表';
+    const group = live.groups.find(item => item.id === currentTargetId);
+    groupMembersBar.style.display = group ? 'flex' : 'none';
+    filterAllAvailableBtn.hidden = !group; selfEditHint.hidden = currentTargetId !== 'self';
+    if (group) renderGroupMembersBar(group.id);
+    inviteToGroupBtn.hidden = !group || group.ownerId !== live.user.id;
+    const userCard = document.getElementById('currentUserCard'); userCard.dataset.userId = live.user.id;
+    userCard.querySelector('.sidebar-user__name').textContent = live.user.name;
+    userCard.querySelector('.sidebar-user__id').textContent = live.user.id;
+    userCard.querySelector('.avatar').textContent = live.user.name.charAt(0);
+    friendNameInput.closest('.form-field').hidden = true; friendNameInput.required = false;
+    document.querySelector('label[for="friendIdInput"]').textContent = '好友 ID（必填）';
+    friendIdInput.placeholder = '例如：SJ-AB12CD34';
+    document.getElementById('submitAddFriendBtn').textContent = '送出好友邀請';
+    applySidebarSearch();
+  }
+
+  async function refreshLiveView() {
+    // A mutation must not reuse an older poll started before it was saved.
+    if (bookingSyncInFlight) { try { await bookingSyncInFlight; } catch (_) {} }
+    return syncBookings();
+  }
+
+  function persistSelfEdits() {
+    if (!live || selfSlotOverrides.size === 0) return;
+    const states = [...selfSlotOverrides].map(([key, state]) => {
+      const [date, time] = key.split('|'); return { date, time, busy: state === 'busy' };
+    });
+    selfSlotOverrides.clear(); calendarGrid.inert = true;
+    live.request('PATCH', '/events/slots', { states }).then(refreshLiveView).catch(async error => {
+      showToast({ title: '時間表儲存失敗', message: error.message });
+      try { await refreshLiveView(); } catch (_) {}
+    }).finally(() => { calendarGrid.inert = false; });
+  }
+
+  function applyLiveBookingState(card, booking) {
+    const status = BOOKING_BADGES[booking.status] || BOOKING_BADGES.pending;
+    const badge = card.querySelector('.request-card__badge');
+    if (badge) {
+      badge.className = `request-card__badge ${status.cls}`;
+      badge.textContent = booking.status === 'pending' && booking.myResponse === 'accepted' ? '已接受，等待其他成員' : status.text;
+    }
+    card.classList.toggle('is-processed', !booking.canRespond);
+    card.querySelectorAll('[data-action]').forEach(button => { button.disabled = !booking.canRespond; });
+    let summary = card.querySelector('.live-participants');
+    if (!summary) { summary = document.createElement('p'); summary.className = 'live-participants'; card.appendChild(summary); }
+    const labels = { pending: '待回覆', accepted: '已接受', rejected: '已拒絕' };
+    summary.textContent = (booking.participants || []).map(p => `${p.name}：${labels[p.response]}`).join('；');
+    if (booking.resolutionReason === 'group_deleted') summary.textContent += '（群組已刪除）';
+  }
+
+  function renderLiveInvitations(boxes) {
+    [tabPanelReceived, document.getElementById('tabPanelSent')].forEach((panel, index) => {
+      panel.querySelectorAll('.request-card:not([data-request-type="booking"])').forEach(card => card.remove());
+      boxes[index].slice().reverse().forEach(invitation => {
+        const received = index === 0; const who = received ? invitation.sender : invitation.receiver;
+        const card = document.createElement('article'); card.className = 'request-card';
+        card.dataset.requestId = invitation.id; card.dataset.requestType = invitation.type === 'group' ? 'group-invite' : 'friend-invite';
+        card.innerHTML = `<div class="request-card__top"><strong class="request-card__name">${escapeHtml(who.name)}</strong>
+          <span class="request-card__badge badge-pending">待確認</span></div>
+          <p class="request-card__subject">${invitation.type === 'group' ? `加入群組「${escapeHtml(invitation.group?.name || '')}」` : '好友邀請'}</p>
+          <p class="request-card__note">${received ? '來自' : '邀請對象'}：${escapeHtml(who.id)}</p>
+          ${received ? '<div class="request-card__actions"><button type="button" class="btn btn-accept" data-action="accept">接受</button><button type="button" class="btn btn-reject" data-action="reject">拒絕</button></div>' : ''}`;
+        setCardStatus(card, invitation.status); panel.prepend(card);
+      });
+    });
+  }
+
   // 每分鐘自動更新今日當前時間線位置
   window.setInterval(updateCurrentTimeLine, 60000);
 
   // 初次載入：渲染預設選中對象（專題五人組）成員頭像列與本週 7 天行事曆
-  renderGroupMembersBar(currentTargetId);
-  renderCalendar(currentTargetId, currentWeekOffset);
+  if (live) {
+    document.querySelectorAll('.request-card').forEach(card => card.remove());
+    syncLiveModel();
+    activateSidebarItem(appSidebar.querySelector('[data-view-type="self"]'));
+    live.mount(refreshLiveView);
+  } else {
+    renderGroupMembersBar(currentTargetId);
+    renderCalendar(currentTargetId, currentWeekOffset);
+  }
 
   // [組員 2] 載入預約資料，之後每 30 秒同步一次（有人預約你時跳出右下角提醒）
-  syncBookings();
-  window.setInterval(() => syncBookings({ notifyNew: true }), BOOKING_POLL_MS);
-})();
+  await syncBookings();
+  if (live) live.markReady();
+  window.setInterval(() => syncBookings({ notifyNew: true }).catch(() => {}), BOOKING_POLL_MS);
+  if (live) {
+    openDrawerBtn?.addEventListener('click', () => syncBookings().catch(() => {}));
+    window.addEventListener('focus', () => syncBookings().catch(() => {}));
+  }
+})().catch(error => {
+  if (window.ShijianBackend) window.ShijianBackend.fail(`載入失敗：${error.message}`);
+  else console.error(error);
+});

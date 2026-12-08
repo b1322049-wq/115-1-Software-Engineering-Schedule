@@ -386,6 +386,46 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.sql('INSERT INTO members(team,user) VALUES(?,?)', (group_id, self.ids[0]))
 
+    def test_schedule_serves_only_allowed_assets_and_keeps_mock_entry(self):
+        anonymous = self.app.test_client()
+        self.assertEqual(anonymous.get('/schedule').status_code, 302)
+        response = self.a.get('/schedule')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('data-mode="live"', response.text)
+        self.assertLess(response.text.index('/backend-assets/client.js'), response.text.index('./js/booking-api.js'))
+        self.assertIn('href="/schedule"', self.a.get('/').text)
+        for path in ('/css/variables.css', '/js/booking-api.js', '/backend-assets/client.js', '/backend-assets/integration.css'):
+            self.assertEqual(self.a.get(path).status_code, 200)
+        for path in ('/backend-assets/database.py', '/backend-assets/../database.py', '/css/../backend/database.py'):
+            self.assertEqual(self.a.get(path).status_code, 404)
+        root = Path(__file__).resolve().parents[2]
+        self.assertNotIn('data-mode="live"', (root / 'index.html').read_text(encoding='utf-8'))
+
+    def test_drag_slots_preserve_fragments_and_other_users(self):
+        self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T14:00:00+08:00', '2026-12-09T16:00:00+08:00'), 201)
+        self.call(self.b, 'POST', '/api/events', self.event('2026-12-09T14:00:00+08:00', '2026-12-09T16:00:00+08:00'), 201)
+        result = self.call(self.a, 'PATCH', '/api/events/slots', {'states': [
+            {'date': '2026-12-09', 'time': '14:30', 'busy': False},
+            {'date': '2026-12-09', 'time': '15:00', 'busy': False},
+            {'date': '2026-12-09', 'time': '17:00', 'busy': True}]})
+        self.assertEqual(result['updatedSlots'], 3)
+        fragments = self.sql('SELECT start_at,end_at FROM calendar_events WHERE owner=? ORDER BY start_at', (self.ids[0],))
+        self.assertEqual(fragments, [('2026-12-09T06:00:00.000Z', '2026-12-09T06:30:00.000Z'),
+            ('2026-12-09T07:30:00.000Z', '2026-12-09T08:00:00.000Z'),
+            ('2026-12-09T09:00:00.000Z', '2026-12-09T09:30:00.000Z')])
+        self.assertEqual(self.sql('SELECT count(*) FROM calendar_events WHERE owner=?', (self.ids[1],))[0][0], 1)
+        self.call(self.a, 'PATCH', '/api/events/slots', {'states': [{'date': '2026-12-09', 'time': '14:00', 'busy': 'true'}]}, 400)
+
+    def test_drag_batch_conflict_rolls_back_cleared_events(self):
+        self.friend(self.a, self.b, self.ids[1])
+        booking = self.call(self.a, 'POST', '/api/bookings', self.booking(), 201)
+        self.call(self.b, 'PATCH', '/api/bookings/' + booking['id'], {'action': 'accept'})
+        event = self.call(self.a, 'POST', '/api/events', self.event('2026-12-09T15:00:00+08:00', '2026-12-09T16:00:00+08:00'), 201)
+        self.call(self.a, 'PATCH', '/api/events/slots', {'states': [
+            {'date': '2026-12-09', 'time': '15:00', 'busy': False},
+            {'date': '2026-12-09', 'time': '14:00', 'busy': True}]}, 409)
+        self.assertEqual(self.call(self.a, 'GET', '/api/events/' + event['id'])['title'], '私人行程')
+
 
 class MigrationTests(unittest.TestCase):
     def test_legacy_database_preserved_and_migration_idempotent(self):
