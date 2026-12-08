@@ -15,7 +15,10 @@ from unittest.mock import patch
 
 from werkzeug.security import generate_password_hash
 
-from app import SCHEMA, create_app
+from backend.accounts import ACCOUNT_MODULE, account_module
+from backend.app import create_app
+
+SCHEMA = account_module().SCHEMA
 
 
 class BackendTests(unittest.TestCase):
@@ -124,7 +127,7 @@ class BackendTests(unittest.TestCase):
         self.call(self.a, 'GET', '/api/health')
         response = self.a.post('/api/events', json={}, headers={'X-CSRF-Token': '非ASCII'})
         self.assertEqual(response.status_code, 403)
-        with patch('app.sqlite3.connect', side_effect=sqlite3.OperationalError('sensitive/path')):
+        with patch(ACCOUNT_MODULE + '.sqlite3.connect', side_effect=sqlite3.OperationalError('sensitive/path')):
             response = self.a.get('/api/health')
             self.assertEqual(response.status_code, 503)
             self.assertNotIn('sensitive', response.get_data(as_text=True))
@@ -393,7 +396,7 @@ class MigrationTests(unittest.TestCase):
                 connection.execute("INSERT INTO users VALUES('SJ-OLD','舊帳號','old@example.test','unused')")
                 connection.commit()
             config = {'TESTING': True, 'DATABASE': database, 'SECRET_KEY': 'test'}
-            with patch('app.Path.mkdir') as mkdir:
+            with patch(ACCOUNT_MODULE + '.Path.mkdir') as mkdir:
                 create_app(config)
                 create_app(config)
                 mkdir.assert_not_called()

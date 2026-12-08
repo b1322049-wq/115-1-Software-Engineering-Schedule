@@ -45,6 +45,8 @@
 115-1-Software-Engineering-Schedule/
 ├── README.md
 ├── index.html              # 主頁入口（類 Discord 雙欄骨架、行事曆、彈窗與通知抽屜）
+├── backend/                # 蔡勁宏：共用後端入口、資料庫擴充、JSON API 與整合測試
+├── id功能個人與群組b1443211/ # 張耘睿：帳號、好友與群組原模組，保留獨立入口
 ├── css/
 │   ├── reset.css           # 基礎樣式重置
 │   ├── variables.css       # 亮／暗雙主題 CSS 變數、時段語意色與 z-index 層級
@@ -65,7 +67,7 @@
 
 ## 快速預覽
 
-後端整合分支已沿用帳號模組加入 SQLite 行程／多人預約 API；啟動方式、27 項測試結果與尚待串接項目見 [後端執行與進度](docs/backend/04-後端執行與進度.md)。以下是原本的前端 mock 預覽方式；直接開啟 index.html 不代表已連接後端。
+後端整合分支已沿用帳號模組加入 SQLite 行程／多人預約 API；啟動方式、29 項測試結果與尚待串接項目見 [後端執行與進度](docs/backend/04-後端執行與進度.md)。以下是原本的前端 mock 預覽方式；直接開啟 index.html 不代表已連接後端。
 
 本專案前端為純原生 HTML5 + CSS3 + Vanilla JS，無須安裝建置工具即可檢視：
 

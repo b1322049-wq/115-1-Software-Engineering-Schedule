@@ -3,8 +3,6 @@ import os, secrets, sqlite3, re
 from pathlib import Path
 from flask import Flask, g, request, session, redirect, render_template, flash, abort
 from werkzeug.security import generate_password_hash, check_password_hash
-from backend_api import register_backend
-from backend_db import migrate
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL);
@@ -19,7 +17,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS pending_team ON invites(team,receiver) WHERE t
 def create_app(test_config=None):
     app=Flask(__name__)
     data=Path(os.environ.get('SHIJIAN_DATA', str(Path(__file__).parent/'instance')))
-    app.config.update(DATABASE=str(data/'shijian.db'),SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=131072)
+    app.config.update(DATABASE=str(data/'shijian.db'),SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=16384)
     if test_config: app.config.update(test_config)
     # Tests with an explicit database and secret must not create project instance files.
     if not app.config.get('SECRET_KEY'):
@@ -44,13 +42,13 @@ def create_app(test_config=None):
     def close(error):
         c=g.pop('db',None)
         if c: c.close()
-    with app.app_context():
-        db().executescript(SCHEMA)
-        migrate(db())
+    with app.app_context(): db().executescript(SCHEMA);db().commit()
     @app.before_request
     def guard():
-        if request.path == '/api' or request.path.startswith('/api/'):
-            return None  # JSON authentication and CSRF are handled by backend_api.
+        # Optional integration hook; standalone account pages keep their guard.
+        if any(request.path == prefix or request.path.startswith(prefix + '/')
+               for prefix in app.config.get('EXTERNAL_AUTH_PREFIXES', ())):
+            return None
         session.setdefault('csrf',secrets.token_hex(24))
         if request.method=='POST':
             if not secrets.compare_digest(session['csrf'],request.form.get('csrf','')): abort(400,'請重新整理頁面再試。')
@@ -150,7 +148,8 @@ def create_app(test_config=None):
         owner(t)
         if request.form.get('confirm')!='delete': abort(400)
         db().execute('DELETE FROM teams WHERE id=?',(t,));db().commit();flash('群組已刪除，使用者帳號仍保留。');return redirect('/')
-    register_backend(app, db, me)
+    # Export accessors without importing or depending on the shared backend.
+    app.extensions['shijian_accounts'] = {'get_db': db, 'get_current_user': me}
     return app
 
 if __name__=='__main__': create_app().run(host='127.0.0.1',port=5000,debug=False)
