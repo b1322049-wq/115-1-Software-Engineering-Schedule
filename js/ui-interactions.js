@@ -3136,7 +3136,7 @@
     accepted: { cls: 'badge-accepted', text: '已接受' },
     rejected: { cls: 'badge-rejected', text: '已拒絕' }
   };
-  const BOOKING_POLL_MS = 30000;
+  const BOOKING_POLL_MS = 3000;
 
   function formatRelativeTime(isoStr) {
     const diffMin = Math.floor((Date.now() - new Date(isoStr).getTime()) / 60000);
@@ -3745,11 +3745,14 @@
     applyDrawerFilter();
   }
 
-  // [組員 2] 載入預約資料，之後每 30 秒同步一次（有人預約你時跳出右下角提醒）
-  // 【蔡勁宏｜後端整合】首次同步完成才顯示正式 UI；同一函式繼續支援原 30 秒輪詢。
+  // [組員 2] 載入預約資料，之後每 3 秒輪詢同步一次（有人預約你時跳出右下角提醒）
+  // 【蔡勁宏｜後端整合】首次同步完成才顯示正式 UI；拖曳選取時略過背景輪詢避免中斷手勢。
   await syncBookings();
   if (live) live.markReady();
-  window.setInterval(() => syncBookings({ notifyNew: true }).catch(() => {}), BOOKING_POLL_MS);
+  window.setInterval(() => {
+    if (isDraggingSlots || isRightDraggingSelf || isRightDraggingBooking) return;
+    syncBookings({ notifyNew: true }).catch(() => {});
+  }, BOOKING_POLL_MS);
   if (live) {
     // 【蔡勁宏｜後端整合】開通知或返回視窗時主動同步，多帳號不必等下一次定時輪詢。
     openDrawerBtn?.addEventListener('click', () => syncBookings().catch(() => {}));
